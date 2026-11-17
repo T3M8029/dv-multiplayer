@@ -136,12 +136,14 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
     public bool ValidatorResponseReceived { get; set; } = false;
     public bool ValidationAccepted { get; set; } = false;
     public ValidationType ValidationType { get; set; }
+    public bool ShouldPrintProgressReport { get; set; } = false;
 
     public DirtyCause Cause { get; private set; }
 
     public Action<NetworkedJob> OnJobDirty;
 
     public List<ushort> JobCars = [];
+
 
     private bool tasksInitialized = false;
 
@@ -364,7 +366,7 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
             var itemBase = joItem.GetComponent<ItemBase>();
             itemBase?.ForceEndInteraction();
             itemBase?.InContainer?.RemoveItem(itemBase.gameObject, false, true);
-            Inventory.Instance.DropItemFromHandsOrInventory(itemBase.gameObject);
+            Inventory.Instance.DropItemFromHandsOrInventory(itemBase?.gameObject);
             joItem.DestroyJobOverview();
         }
     }
@@ -378,7 +380,7 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
             var itemBase = jbItem.GetComponent<ItemBase>();
             itemBase?.ForceEndInteraction();
             itemBase?.InContainer?.RemoveItem(itemBase.gameObject, false, true);
-            Inventory.Instance.DropItemFromHandsOrInventory(itemBase.gameObject);
+            Inventory.Instance.DropItemFromHandsOrInventory(itemBase?.gameObject);
             jbItem.DestroyJobBooklet();
         }
     }

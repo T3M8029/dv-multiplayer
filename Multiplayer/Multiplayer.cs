@@ -258,58 +258,82 @@ public static class Multiplayer
     {
         if (!Settings.DebugLogging)
             return;
-        if (!toConsole)
-            WriteLog($"[Debug] {resolver.Invoke()}");
-        else
-            UnityEngine.Debug.Log($"{PrefixLog($"[Debug] {resolver.Invoke()}", toConsole)} ");
+    
+        LogInternal(LogType.Debug, resolver(), toConsole);
     }
 
     public static void Log(object msg, bool toConsole = false)
     {
-        if (!toConsole)
-            WriteLog($"[Info] {msg}");
-        else
-            UnityEngine.Debug.Log($"{PrefixLog($"[Info] {msg.ToString()}", toConsole)} ");
+        LogInternal(LogType.Info, msg, toConsole);
     }
 
     public static void LogWarning(object msg, bool toConsole = false)
     {
-        if (!toConsole && !Settings.LogToConsole)
-            WriteLog($"[Warning] {msg}");
-        else
-            UnityEngine.Debug.LogWarning($"{PrefixLog($"[Warning] {msg.ToString()}", toConsole)} ");
+        LogInternal(LogType.Warning, msg, toConsole);
     }
 
     public static void LogError(object msg, bool toConsole = false)
     {
-        if (!toConsole && !Settings.LogToConsole)
-            WriteLog($"[Error] {msg}");
-        else
-            UnityEngine.Debug.LogError($"{PrefixLog($"[Error] {msg.ToString()}", toConsole)} ");
+        LogInternal(LogType.Error, msg, toConsole);
     }
 
     public static void LogException(object msg, Exception e, bool toConsole = false)
     {
-        if (!toConsole && !Settings.LogToConsole)
-            ModEntry.Logger.LogException(PrefixLog($"{(msg)}"), e);
+        LogInternal(LogType.Exception, msg, toConsole, e);
+    }
+
+    private static void LogInternal(LogType level, object msg, bool toConsole, Exception exception = null)
+    {
+        string prefix = toConsole ? "[Multiplayer] " : string.Empty;
+        string timestamp = DateTime.UtcNow.ToString("HH:mm:ss.fff");
+        string message = $"[{level}] {msg}";
+
+        string formatted = $"[{timestamp}] {prefix}{message}";
+
+        if (Settings.EnableLogFile)
+            File.AppendAllText(LOG_FILE, formatted + Environment.NewLine);
+
+        if ((int)level > 1 && (toConsole || Settings.LogToConsole))
+        {
+            if (exception != null)
+            {
+                UnityEngine.Debug.LogError(formatted);
+                UnityEngine.Debug.LogException(exception);
+            }
+            else
+            {
+                switch (level)
+                {
+                    case LogType.Warning:
+                        UnityEngine.Debug.LogWarning(formatted);
+                        break;
+
+                    case LogType.Error:
+                        UnityEngine.Debug.LogError(formatted);
+                        break;
+
+                    default:
+                        UnityEngine.Debug.Log(formatted);
+                        break;
+                }
+            }
+        }
         else
         {
-            UnityEngine.Debug.Log($"{PrefixLog($"[Exception] {msg.ToString()}", toConsole)} ");
-            UnityEngine.Debug.LogException(e);
+            if (exception != null)
+                ModEntry.Logger.LogException(formatted, exception);
+            else
+                ModEntry.Logger.Log(formatted);
         }
     }
 
-    private static void WriteLog(string msg, bool toConsole = false)
+    private enum LogType
     {
-        string str = PrefixLog(msg, toConsole);
-        if (Settings.EnableLogFile)
-            File.AppendAllLines(LOG_FILE, new[] { str });
-        if (!toConsole && !Settings.LogToConsole)
-            ModEntry.Logger.Log(str);
-        else
-            UnityEngine.Debug.Log(str);
+        Debug,
+        Info,
+        Warning,
+        Error,
+        Exception
     }
-
-    private static string PrefixLog(string msg, bool toConsole = false) => $"{(toConsole ? "[Multiplayer] " : string.Empty)}[{DateTime.Now.ToUniversalTime():HH:mm:ss.fff}] {msg}";
     #endregion
 }

@@ -979,11 +979,19 @@ public class NetworkServer : NetworkManager
             SendPacket(peer, packet, DeliveryMethod.ReliableOrdered);
     }
 
-    public void SendJobsUpdatePacket(uint stationNetId, NetworkedJob[] jobs)
+    public void SendJobsUpdatePacket(uint stationNetId, NetworkedJob[] jobs, ITransportPeer peer = null)
     {
         if (jobs.Length < 1) return;
         Multiplayer.Log($"Sending JobsUpdatePacket for stationNetId {stationNetId} with {jobs.Length} jobs");
-        SendPacketToAll(ClientboundJobsUpdatePacket.FromNetworkedJobs(stationNetId, jobs), DeliveryMethod.ReliableOrdered, PlayerLoadingState.ReadyForJobs, excludeSelf: true);
+
+        var packet = ClientboundJobsUpdatePacket.FromNetworkedJobs(stationNetId, jobs);
+
+        if (peer == null)
+        {
+            SendPacketToAll(packet, DeliveryMethod.ReliableOrdered, PlayerLoadingState.ReadyForJobs, excludeSelf: true);
+        }
+        else
+            SendPacket(peer, packet, DeliveryMethod.ReliableOrdered);
     }
 
     public void SendTaskUpdate(ushort jobNetId, ushort taskNetId, TaskState newState, float taskStartTime, float taskFinishTime)
@@ -2040,12 +2048,15 @@ public class NetworkServer : NetworkManager
     private void OnServerboundJobValidateRequestPacket(ServerboundJobValidateRequestPacket packet, ITransportPeer peer)
     {
         if (!TryGetServerPlayer(peer, out ServerPlayer player))
+        {
+            LogWarning($"Got ServerboundJobValidateRequestPacket from peer {peer.Id} that has no corresponding ServerPlayer, this should not happen!");
+            SendPacket(peer, new ClientboundJobValidateResponsePacket { JobNetId = packet.JobNetId, Invalid = true }, DeliveryMethod.ReliableOrdered);
             return;
+        }
 
         if (!NetworkedJob.Get(packet.JobNetId, out NetworkedJob networkedJob))
         {
             LogWarning($"Received job validation request from {player.DisplayName}, but job with netId {packet.JobNetId} was not found.");
-
             SendPacket(peer, new ClientboundJobValidateResponsePacket { JobNetId = packet.JobNetId, Invalid = true }, DeliveryMethod.ReliableOrdered);
             return;
         }
@@ -2054,6 +2065,7 @@ public class NetworkServer : NetworkManager
         if (!NetworkedStationController.Get(packet.StationNetId, out NetworkedStationController networkedStationController) || networkedStationController.JobValidator == null)
         {
             LogWarning($"Received job validation request from {player.DisplayName} for job {networkedJob?.Job?.ID} at station with netId {packet.StationNetId}, StationController found: {networkedStationController != null}, JobValidator found: {networkedStationController?.JobValidator != null}");
+            SendPacket(peer, new ClientboundJobValidateResponsePacket { JobNetId = packet.JobNetId, Invalid = true }, DeliveryMethod.ReliableOrdered);
             return;
         }
 
@@ -2069,32 +2081,51 @@ public class NetworkServer : NetworkManager
                     PointOnPlane pointOnPlane = stationController.jobBookletSpawnSurface;
                     ValueTuple<Vector3, Quaternion> valueTuple = ((pointOnPlane != null) ? pointOnPlane.GetRandomPointWithRotationOnPlane() : new ValueTuple<Vector3, Quaternion>(stationController.transform.position, stationController.transform.rotation));
                     jobOverview = BookletCreator.CreateJobOverview(networkedJob.Job, valueTuple.Item1, valueTuple.Item2, WorldMover.OriginShiftParent);
+                    stationController.spawnedJobOverviews.Add(jobOverview);
+                    stationController.processedNewJobs.Add(networkedJob.Job);
                 }
-                jobOverview ??= networkedJob.JobOverview.GetTrackedItem<JobOverview>();
+                jobOverview ??= networkedJob.JobOverview?.GetTrackedItem<JobOverview>();
                 if (jobOverview != null)
                 {
+                    if (networkedStationController.JobValidator.bookletPrinter.IsOnCooldown)
+                    {
+                        SendPacket(peer, new ClientboundJobValidateResponsePacket { JobNetId = packet.JobNetId, Invalid = false, Cooldown = true, JobState = networkedJob.Job.State, ValidationType = ValidationType.JobOverview }, DeliveryMethod.ReliableOrdered);
+                        return;
+                    }
                     networkedStationController.JobValidator.ProcessJobOverview(jobOverview);
+                    SendPacket(peer, new ClientboundJobValidateResponsePacket { JobNetId = packet.JobNetId, Invalid = false, JobState = networkedJob.Job.State, ValidationType = ValidationType.JobOverview }, DeliveryMethod.ReliableOrdered);
                     return;
                 }
-                LogError($"OnServerboundJobValidateRequestPacket() JobOverview for job with netId {player.DisplayName} still null, this should not happen!");
+                LogError($"OnServerboundJobValidateRequestPacket() JobOverview for job with netId {packet.JobNetId} still null, this should not happen!");
                 break;
 
             case ValidationType.JobBooklet:
+                JobBooklet jobBooklet = null;
                 if (networkedJob.JobBooklet == null)
                 {
-                    LogWarning($"Received job validation request from {player.DisplayName} for job {networkedJob?.Job?.ID} but JobBooklet is null.");
-                    return;
+                    LogWarning($"Received job validation request from {player.DisplayName} for job {networkedJob?.Job?.ID} but JobBooklet is null, trying to create.");
+                    var bookletPrinter = networkedStationController.JobValidator.bookletPrinter;
+                    jobBooklet = BookletCreator.CreateJobBooklet(networkedJob.Job, bookletPrinter.spawnAnchor.position, bookletPrinter.spawnAnchor.rotation, WorldMover.OriginShiftParent, true);
                 }
-                var jobBooklet = networkedJob.JobBooklet.GetTrackedItem<JobBooklet>();
+                jobBooklet ??= networkedJob.JobBooklet.GetTrackedItem<JobBooklet>();
                 if (jobBooklet != null)
                 {
+                    if (networkedStationController.JobValidator.bookletPrinter.IsOnCooldown)
+                    {
+                        SendPacket(peer, new ClientboundJobValidateResponsePacket { JobNetId = packet.JobNetId, Invalid = false, Cooldown = true, JobState = networkedJob.Job.State, ValidationType = ValidationType.JobBooklet }, DeliveryMethod.ReliableOrdered);
+                        return;
+                    }
                     networkedStationController.JobValidator.ValidateJob(jobBooklet);
+                    SendPacket(peer, new ClientboundJobValidateResponsePacket { JobNetId = packet.JobNetId, Invalid = false, JobState = networkedJob.Job.State, ValidationType = ValidationType.JobBooklet }, DeliveryMethod.ReliableOrdered);
                     return;
                 }
+                LogError($"OnServerboundJobValidateRequestPacket() JobBooklet for job with netId {packet.JobNetId} still null, this should not happen!");
                 break;
         }
 
-        //SendPacket(peer, new ClientboundJobValidateResponsePacket { JobNetId = packet.JobNetId, Invalid = false }, DeliveryMethod.ReliableUnordered);
+        LogError($"OnServerboundJobValidateRequestPacket() for job with netId {packet.JobNetId} at end of method with no action taken, this should not happen!");
+        SendPacket(peer, new ClientboundJobValidateResponsePacket { JobNetId = packet.JobNetId, Invalid = true }, DeliveryMethod.ReliableOrdered);
+        return;
     }
 
     private void OnServerboundJobsRequestPacket(ServerboundJobsRequestPacket packet, ITransportPeer peer)
@@ -2156,7 +2187,7 @@ public class NetworkServer : NetworkManager
                 : networkedStationController.NetworkedJobs.Where(nj => !packet.ExcludeJobNetId.Contains(nj.NetId)).ToArray();
 
             SendJobsCreatePacket(networkedStationController, send, peer);
-            SendJobsUpdatePacket(packet.StationNetId, networkedStationController.NetworkedJobs.Where(nj => !send.Contains(nj)).ToArray());
+            SendJobsUpdatePacket(packet.StationNetId, networkedStationController.NetworkedJobs.Where(nj => !send.Contains(nj)).ToArray(), peer);
         }
         else
         {

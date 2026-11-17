@@ -68,7 +68,7 @@ public static class BookletCreator_Patch
         else
         {
             NetworkedItem netItem = __result.GetOrAddComponent<NetworkedItem>();
-            netItem.Initialize(__result);
+            netItem.Initialize(__result, 0, false);
             networkedJob.JobReport = netItem;
         }
     }

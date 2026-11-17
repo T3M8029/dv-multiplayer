@@ -50,7 +50,8 @@ public class ClientboundJobsUpdatePacket
                 FinishTime = job.Job.finishTime,
                 ValidationStationId = validationStationNetId,
                 ItemNetID = validationItemNetId,
-                ItemPositionData = itemPositionData
+                ItemPositionData = itemPositionData,
+                Cause = job.Cause
             };
 
             jobData.Add(data);

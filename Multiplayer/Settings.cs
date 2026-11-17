@@ -114,12 +114,12 @@ public class Settings : UnityModManager.ModSettings, IDrawable
     public int SimulationMinLatency = 30;
     [Draw("Maximum Latency (ms)", VisibleOn = "SimulateLatency|true")]
     public int SimulationMaxLatency = 100;
+    [Draw("Active Connection Timeout (ms)", VisibleOn = "ShowAdvancedSettings|true")]
+    public int ActiveConnectionTimeout = 5000;
     public bool ForceJson = false;
 #if DEBUG
     [Draw("Export Save Data On Load", VisibleOn = "ShowAdvancedSettings|true")]
     public bool ExportSaveOnLoad = false;
-    [Draw("Active Connection Timeout (ms)", VisibleOn = "ShowAdvancedSettings|true")]
-    public int ActiveConnectionTimeout = 5000;
 #endif
 
     public void Draw(UnityModManager.ModEntry modEntry)
