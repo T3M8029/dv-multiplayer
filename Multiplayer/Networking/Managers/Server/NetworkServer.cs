@@ -1,4 +1,5 @@
 using DV;
+using DV.Booklets;
 using DV.Customization;
 using DV.Customization.Paint;
 using DV.Garages;
@@ -49,6 +50,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Text;
+using Unity.Jobs;
 using UnityEngine;
 
 namespace Multiplayer.Networking.Managers.Server;
@@ -979,7 +981,8 @@ public class NetworkServer : NetworkManager
 
     public void SendJobsUpdatePacket(uint stationNetId, NetworkedJob[] jobs)
     {
-        Multiplayer.Log($"Sending JobsUpdatePacket for stationNetId {stationNetId} with {jobs.Count()} jobs");
+        if (jobs.Length < 1) return;
+        Multiplayer.Log($"Sending JobsUpdatePacket for stationNetId {stationNetId} with {jobs.Length} jobs");
         SendPacketToAll(ClientboundJobsUpdatePacket.FromNetworkedJobs(stationNetId, jobs), DeliveryMethod.ReliableOrdered, PlayerLoadingState.ReadyForJobs, excludeSelf: true);
     }
 
@@ -2058,17 +2061,22 @@ public class NetworkServer : NetworkManager
         switch (packet.validationType)
         {
             case ValidationType.JobOverview:
+                JobOverview jobOverview = null;
                 if (networkedJob.JobOverview == null)
                 {
-                    LogWarning($"Received job validation request from {player.DisplayName} for job {networkedJob?.Job?.ID} but JobOverview is null.");
-                    return;
+                    LogWarning($"Received job validation request from {player.DisplayName} for job {networkedJob?.Job?.ID} but JobOverview is null, trying to create.");
+                    var stationController = networkedJob.Station.StationController;
+                    PointOnPlane pointOnPlane = stationController.jobBookletSpawnSurface;
+                    ValueTuple<Vector3, Quaternion> valueTuple = ((pointOnPlane != null) ? pointOnPlane.GetRandomPointWithRotationOnPlane() : new ValueTuple<Vector3, Quaternion>(stationController.transform.position, stationController.transform.rotation));
+                    jobOverview = BookletCreator.CreateJobOverview(networkedJob.Job, valueTuple.Item1, valueTuple.Item2, WorldMover.OriginShiftParent);
                 }
-                var jobOverview = networkedJob.JobOverview.GetTrackedItem<JobOverview>();
+                jobOverview ??= networkedJob.JobOverview.GetTrackedItem<JobOverview>();
                 if (jobOverview != null)
                 {
                     networkedStationController.JobValidator.ProcessJobOverview(jobOverview);
                     return;
                 }
+                LogError($"OnServerboundJobValidateRequestPacket() JobOverview for job with netId {player.DisplayName} still null, this should not happen!");
                 break;
 
             case ValidationType.JobBooklet:
@@ -2139,25 +2147,31 @@ public class NetworkServer : NetworkManager
             while (networkedStationController.StationController.ProceduralJobsController.IsJobGenerationActive)
                 yield return null;
 
+            //allow time for job papers to generate
+            networkedStationController.StationController.attemptJobOverviewGeneration = true;
+            for (int i = 0; i < networkedStationController.StationController.logicStation.availableJobs.Count + 2; i++) yield return null;
+
             NetworkedJob[] send = (packet.SpecificJobsNetIds.Any())
                 ? networkedStationController.NetworkedJobs.Where(nj => packet.SpecificJobsNetIds.Contains(nj.NetId)).ToArray()
                 : networkedStationController.NetworkedJobs.Where(nj => !packet.ExcludeJobNetId.Contains(nj.NetId)).ToArray();
 
-            if (send.Length != 0) SendJobsCreatePacket(networkedStationController, send, peer);
-            SendJobsUpdatePacket(packet.StationNetId, networkedStationController.NetworkedJobs.Where(nj => !packet.SpecificJobsNetIds.Contains(nj.NetId)).ToArray());
+            SendJobsCreatePacket(networkedStationController, send, peer);
+            SendJobsUpdatePacket(packet.StationNetId, networkedStationController.NetworkedJobs.Where(nj => !send.Contains(nj)).ToArray());
         }
         else
         {
             if ((packet.GenerateJobs) || (packet.ExcludeJobNetId?.Any() == true) || (packet.SpecificJobsNetIds.Length < 1))
             {
                 LogError("ServerboundJobsRequestPacket contains invalid option combinations");
-
+            }
+            else
+            {
                 foreach (var jobNetID in packet.SpecificJobsNetIds)
                 {
                     if (NetworkedJob.Get(jobNetID, out var netJob))
                         SendJobsCreatePacket(netJob.Station, [netJob], peer);
                     else
-                        LogError($"Peer {peer.Id} requested job with netID {jobNetID} doesn't exist for server!");                    
+                        LogError($"Peer {peer.Id} requested job with netID {jobNetID} doesn't exist for server!");
                 }
             }
         }

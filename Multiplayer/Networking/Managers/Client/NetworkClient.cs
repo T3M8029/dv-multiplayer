@@ -1268,7 +1268,7 @@ public class NetworkClient : NetworkManager
 
             int waitingNSCsFrameCounter = 0;
 
-            if (NetworkedStationController.WaitingNSCs.Contains(packet.StationNetId)) Log(() => $"Station {networkedStationController.StationController.stationInfo.YardID} is waiting for new jobs, job updates will be processed later");
+            if (NetworkedStationController.WaitingNSCs.Contains(packet.StationNetId)) Log($"Station {networkedStationController.StationController.stationInfo.YardID} is waiting for new jobs, job updates will be processed later");
             while (waitingNSCsFrameCounter < 600 && NetworkedStationController.WaitingNSCs.Contains(packet.StationNetId))
             {
                 waitingNSCsFrameCounter++;

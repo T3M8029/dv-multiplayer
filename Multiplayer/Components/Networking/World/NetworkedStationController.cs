@@ -9,6 +9,7 @@ using Multiplayer.Components.Networking.Train;
 using Multiplayer.Networking.Data.Items;
 using Multiplayer.Networking.Data.Jobs;
 using Multiplayer.Utils;
+using Steamworks.Data;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -217,7 +218,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
 
     protected void OnDisable()
     {
-        if (UpdateCarPlatesRoutine is not null) StopCoroutine(UpdateCarPlatesRoutine);
+        if (UpdateCarPlatesRoutine is not null) CoroutineManager.Instance.StopCoroutine(UpdateCarPlatesRoutine);
 
         if (UnloadWatcher.isQuitting)
             return;
@@ -346,6 +347,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
                 Multiplayer.LogWarning($"Client already has job {jobData.ID}, not adding second copy");
                 DelayedJobs.Remove(jobData.NetID);
                 TimeoutJobs.Remove(jobData.NetID);
+                PendingJobs.Remove(jobData.NetID);
 
                 if (duplicateNetJob.Job.State == JobState.Available && duplicateNetJob.JobOverview is null)
                     GenerateOverview(duplicateNetJob, jobData.ItemNetID, jobData.ItemPosition);
@@ -390,7 +392,6 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
             case JobState.Available:
                 StationController.logicStation.AddJobToStation(newJob);
                 StationController.processedNewJobs.Add(newJob);
-                availableJobs.Add(newJob);
                 GenerateOverview(networkedJob, jobData.ItemNetID, jobData.ItemPosition);
                 Multiplayer.LogDebug(() => $"AddJob({jobData.ID}, state:{JobState.Available}) Starting plate update {newJob.ID} count: {jobData.GetCars().Count}");
                 UpdateCarPlates(carNetIds, newJob.ID);
@@ -399,7 +400,6 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
             case JobState.InProgress:
                 StationController.logicStation.AddJobToStation(newJob);
                 StationController.processedNewJobs.Add(newJob);
-                takenJobs.Add(newJob);
                 JobsManager.Instance.TakeJob(newJob, true); //take job as if loaded from save to prevent debt controller kicking in
                 GenerateBooklet(networkedJob, jobData.ItemNetID);
                 Multiplayer.LogDebug(() => $"AddJob({jobData.ID}, state:{JobState.InProgress}) Starting plate update {newJob.ID} count: {jobData.GetCars().Count}");
@@ -407,12 +407,10 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
                 break;
 
             case JobState.Completed:
-                StationController.logicStation.completedJobs.Add(newJob);
                 completedJobs.Add(newJob);
                 break;
 
             case JobState.Abandoned:
-                StationController.logicStation.abandonedJobs.Add(newJob);
                 abandonedJobs.Add(newJob);
                 break;
 
@@ -434,13 +432,13 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
     private IEnumerator DelayCreateJob(JobData jobData, bool noTimeout = false)
     {
         int frameCounter = 0;
-        int maxWait = noTimeout ? 300 : MAX_FRAMES;
+        int maxWait = noTimeout ? 3000 : MAX_FRAMES;
 
         Multiplayer.LogDebug(() => $"DelayCreateJob([{jobData.NetID}, {jobData.ID}]) job type: {jobData.JobType}");
 
         yield return null;
 
-        while (noTimeout || frameCounter < maxWait)
+        while (frameCounter < maxWait)
         {
             if (CheckCarsLoaded(jobData))
             {
@@ -488,6 +486,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
     public void RequestAdditionalJobs(bool generateJobs)
     {
         var present = NetworkedJobs.Select(nj => nj.NetId).ToArray();
+        Multiplayer.Log($"Client asking for {(generateJobs ? "generating" : "")} jobs in {this.StationController.logicStation.ID}");
         NetworkLifecycle.Instance.Client.SendJobsRequest(this, present, generateJobs, []);
     }
 
@@ -495,7 +494,9 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
     {
         var jobsToAskFor = jobIds.Except(PendingJobs);
         PendingJobs.UnionWith(jobsToAskFor);
-        if (jobsToAskFor.Count() != 0) NetworkLifecycle.Instance.Client.SendJobsRequest(netSC, [], false, jobsToAskFor.ToArray());
+        if (jobsToAskFor.Count() < 1) return;
+        Multiplayer.Log($"Client asking for job with netIds {string.Join(", ", jobsToAskFor)} in {netSC?.StationController?.logicStation.ID}");
+        NetworkLifecycle.Instance.Client.SendJobsRequest(netSC, [], false, jobsToAskFor.ToArray());
     }
 
     public IEnumerator UpdateJobs(JobUpdateStruct[] jobs)
@@ -517,8 +518,10 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
         {
             Multiplayer.LogWarning($"Unknown or invalid jobNetId {job.JobNetID}, asking server to re-send job and waiting for it with update!", true);
             RequestSpecificJobs([job.JobNetID], this);
-            yield return NetworkedTask.AwaitConditionOrTimeout((() => !PendingJobs.Contains(job.JobNetID)), 10f, 0.5f);
+            yield return NetworkedTask.AwaitConditionOrTimeout((() => !PendingJobs.Contains(job.JobNetID)), 10f, 0.5f, () => Multiplayer.LogWarning($"NetworkedStationController.UpdateJob timed out waiting for pending job with netId {job.JobNetID}"));
         }
+
+        yield return null;
 
         if (DelayedJobs.Contains(job.JobNetID))
         {
@@ -534,6 +537,8 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
             yield break;
         }
 
+        yield return null;
+
         netJob.Job.startTime = job.StartTime;
         netJob.Job.finishTime = job.FinishTime;
 
@@ -547,6 +552,10 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
         {
             netJob.Job.State = job.JobState;
             HandleJobStateChange(netJob, job);
+        }
+        else if (job.JobState == DV.ThingTypes.JobState.InProgress)
+        {
+            GenerateReport(netJob, job.ItemNetID, (job.ValidationStationId != 0 && Get(job.ValidationStationId, out var netStation)) ? netStation.JobValidator: null);
         }
     }
 
@@ -565,7 +574,6 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
     private void HandleJobStateChange(NetworkedJob netJob, JobUpdateStruct updateData)
     {
         JobValidator validator = null;
-        NetworkedItem netItem;
         string jobIdStr = $"[{netJob?.Job?.ID}, {netJob.NetId}]";
 
         NetworkLifecycle.Instance.Client.LogDebug(() => $"HandleJobStateChange({jobIdStr}) Current state: {netJob?.Job?.State}, New state: {updateData.JobState}, ValidationStationNetId: {updateData.ValidationStationId}, ItemNetId: {updateData.ItemNetID}");
@@ -604,10 +612,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
 
                 if (canPrint && netJob.JobBooklet is null)
                 {
-                    JobBooklet jobBooklet = BookletCreator.CreateJobBooklet(netJob.Job, validator.bookletPrinter.spawnAnchor.position, validator.bookletPrinter.spawnAnchor.rotation, WorldMover.OriginShiftParent, true);
-                    netItem = jobBooklet.GetOrAddComponent<NetworkedItem>();
-                    netItem.Initialize(jobBooklet, updateData.ItemNetID, false);
-                    netJob.JobBooklet = netItem;
+                    GenerateBooklet(netJob, updateData.ItemNetID, validator);
                     printed = true;
                 }
 
@@ -622,11 +627,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
 
                 if (canPrint)
                 {
-                    DisplayableDebt displayableDebt = JobDebtController.Instance.LastStagedJobDebt;
-                    JobReport jobReport = BookletCreator.CreateJobReport(netJob.Job, displayableDebt, validator.bookletPrinter.spawnAnchor.position, validator.bookletPrinter.spawnAnchor.rotation, WorldMover.OriginShiftParent);
-                    netItem = jobReport.GetOrAddComponent<NetworkedItem>();
-                    netItem.Initialize(jobReport, updateData.ItemNetID, false);
-                    netJob.AddReport(netItem);
+                    GenerateReport(netJob, updateData.ItemNetID, validator);
                     printed = true;
                 }
 
@@ -789,7 +790,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
         StationController.spawnedJobOverviews.Add(jobOverview);
     }
 
-    private void GenerateBooklet(NetworkedJob networkedJob, ushort itemNetId)
+    private void GenerateBooklet(NetworkedJob networkedJob, ushort itemNetId, JobValidator validator = null)
     {
         if (itemNetId == 0)
         {
@@ -797,18 +798,44 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
             return;
         }
 
-        if (JobValidator == null)
+        validator ??= JobValidator;
+
+        if (validator == null)
         {
             Multiplayer.LogWarning($"Cannot print Booklet for {networkedJob.Job.ID}, JobValidator is null.");
             return;
         }
 
         Multiplayer.Log($"GenerateBooklet([{networkedJob.Job.ID},{networkedJob.Job.jobType}], {itemNetId}) at {this.StationController.logicStation.ID} booklet printer");
-        JobBooklet jobBooklet = BookletCreator.CreateJobBooklet(networkedJob.Job, JobValidator.bookletPrinter.spawnAnchor.position, JobValidator.bookletPrinter.spawnAnchor.rotation, WorldMover.OriginShiftParent, true);
+        JobBooklet jobBooklet = BookletCreator.CreateJobBooklet(networkedJob.Job, validator.bookletPrinter.spawnAnchor.position, validator.bookletPrinter.spawnAnchor.rotation, WorldMover.OriginShiftParent, true);
 
         NetworkedItem netItem = jobBooklet.GetOrAddComponent<NetworkedItem>();
         netItem.Initialize(jobBooklet, itemNetId, false);
         networkedJob.JobBooklet = netItem;
+    }
+
+    private void GenerateReport(NetworkedJob networkedJob, ushort itemNetId, JobValidator validator = null)
+    {
+        if (itemNetId == 0)
+        {
+            Multiplayer.LogWarning($"GenerateReport[{networkedJob.Job.ID}] has a zero itemNetId, report will be missing!");
+            return;
+        }
+
+        validator ??= JobValidator;
+
+        if (validator == null)
+        {
+            Multiplayer.LogWarning($"Cannot print Booklet for {networkedJob.Job.ID}, JobValidator is null.");
+            return;
+        }
+
+        Multiplayer.Log($"GenerateReport([{networkedJob.Job.ID},{networkedJob.Job.jobType}], {itemNetId}) at {this.StationController.logicStation.ID} booklet printer");
+        DisplayableDebt displayableDebt = JobDebtController.Instance.LastStagedJobDebt;
+        JobReport jobReport = BookletCreator.CreateJobReport(networkedJob.Job, displayableDebt, validator.bookletPrinter.spawnAnchor.position, validator.bookletPrinter.spawnAnchor.rotation, WorldMover.OriginShiftParent);
+        NetworkedItem netItem = jobReport.GetOrAddComponent<NetworkedItem>();
+        netItem.Initialize(jobReport, 0, false);
+        networkedJob.JobReport = netItem;
     }
     #endregion
 }

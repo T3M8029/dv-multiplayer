@@ -13,7 +13,7 @@ namespace Multiplayer.Patches.Jobs;
 [HarmonyPatch(typeof(JobValidator))]
 public static class JobValidator_Patch
 {
-    private const float TIME_OUT = 3f;
+    private const float TIME_OUT = 10f;
 
     [HarmonyPatch(nameof(JobValidator.Start))]
     [HarmonyPostfix]
@@ -155,7 +155,7 @@ public static class JobValidator_Patch
     [HarmonyPrefix]
     public static void SummonAllActiveJobBooklets_Prefix(JobValidator __instance)
     {
-        if (NetworkedStationController.GetFromJobValidator(__instance, out var nsc))
+        if (!NetworkLifecycle.Instance.IsHost() && NetworkedStationController.GetFromJobValidator(__instance, out var nsc))
         {
             nsc.RequestAdditionalJobs(false);
             NetworkedStationController.RequestSpecificJobs(nsc.NetworkedJobs.Where(nj => (nj.Job.State == JobState.Available && nj.JobOverview is null) || (nj.Job.State == JobState.InProgress && nj.JobBooklet is null)).Select(nj => nj.NetId), nsc);

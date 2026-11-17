@@ -13,6 +13,7 @@ namespace Multiplayer.Patches.Jobs;
 [HarmonyPatch(typeof(BookletCreator))]
 public static class BookletCreator_Patch
 {
+    /*
     [HarmonyPatch(nameof(BookletCreator.CreateJobOverview))]
     [HarmonyPostfix]
     private static void CreateJobOverview(JobOverview __result, Job job)
@@ -30,7 +31,7 @@ public static class BookletCreator_Patch
             netItem.Initialize(__result, 0, false);
             networkedJob.JobOverview =  netItem;
         }
-    }
+    }*/
 
     // moved further down the callchain (JobBooklet.AssignJob()) to hopefully capture existing booklets
     /*
@@ -67,7 +68,7 @@ public static class BookletCreator_Patch
         else
         {
             NetworkedItem netItem = __result.GetOrAddComponent<NetworkedItem>();
-            netItem.Initialize(__result, 0, false);
+            netItem.Initialize(__result);
             networkedJob.JobReport = netItem;
         }
     }

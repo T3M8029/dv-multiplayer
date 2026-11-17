@@ -46,6 +46,10 @@ public class JobData
                 itemNetId = networkedJob.JobOverview.NetId;
                 itemPos = ItemPositionData.FromItem(networkedJob.JobOverview);
             }
+            else
+            {
+                Multiplayer.LogWarning($"Job overview is null for [{job.ID}, {networkedJob.NetId}], clients won't get it!");
+            }
         }
         else if (job.State == JobState.InProgress)
         {
@@ -54,6 +58,10 @@ public class JobData
                 itemNetId = networkedJob.JobBooklet.NetId;
                 itemPos = ItemPositionData.FromItem(networkedJob.JobBooklet);
             }
+            else
+            {
+                Multiplayer.LogWarning($"Job booklet is null for [{job.ID}, {networkedJob.NetId}], clients won't get it!");
+            }
         }
         else if (job.State == JobState.Completed)
         {
@@ -61,6 +69,10 @@ public class JobData
             {
                 itemNetId = networkedJob.JobReport.NetId;
                 itemPos = ItemPositionData.FromItem(networkedJob.JobReport);
+            }
+            else
+            {
+                Multiplayer.LogWarning($"Job report is null for [{job.ID}, {networkedJob.NetId}], clients won't get it!");
             }
         }
 

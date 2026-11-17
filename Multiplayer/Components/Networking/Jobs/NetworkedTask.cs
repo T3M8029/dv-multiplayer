@@ -1,3 +1,5 @@
+using DV.Booklets;
+using DV.Booklets.Rendered;
 using DV.Logic.Job;
 using HarmonyLib;
 using Multiplayer.Components.Networking.Train;
@@ -7,9 +9,8 @@ using Multiplayer.Utils;
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
-using Unity.Jobs;
+using System.Text;
 using UnityEngine;
 
 namespace Multiplayer.Components.Networking.Jobs;
@@ -59,15 +60,18 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
     public static readonly Queue<ClientboundTaskUpdatePacket> ClientboundTaskUpdateQueue = new();
     public static bool taskUpdateProcessing = false;
 
+    public static readonly Dictionary<ushort, Queue<ClientboundTaskUpdatePacket>> UnknownJobNetIdToWaitingTaskUpdates = [];
+
     protected override bool IsIdServerAuthoritative => true;
 
     public Task Task { get; private set; }
+    public NetworkedJob NetJob { get; private set; }
 
     private float lastStartTime;
     private float lastFinishTime;
     private TaskState lastState;
 
-    public void Initialize(Task task, ushort netId = 0)
+    public void Initialize(Task task, NetworkedJob networkedJob, ushort netId = 0)
     {
         if (task == null)
         {
@@ -86,6 +90,7 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
         taskToNetworkedTask[Task] = this;
         if (netId != 0)
             NetId = netId;
+        NetJob = networkedJob;
     }
 
     protected override void OnDestroy()
@@ -142,38 +147,23 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
             {
                 ClientboundTaskUpdatePacket packet = ClientboundTaskUpdateQueue.Dequeue();
                 bool jobExists = NetworkedJob.Get(packet.JobNetId, out NetworkedJob netJob);
-                Multiplayer.Log(() => $"Processing ClientboundTaskUpdatePacket for task with id {packet.TaskNetId} of job [{netJob?.Job.ID ?? "!unknown ID!"}, {packet.JobNetId}], {ClientboundTaskUpdateQueue.Count} other updates still in queue");
+                Multiplayer.Log($"Processing ClientboundTaskUpdatePacket for task with id {packet.TaskNetId} of job [{netJob?.Job.ID ?? "!unknown ID!"}, {packet.JobNetId}], {ClientboundTaskUpdateQueue.Count} other updates still in queue");
 
-                if (!jobExists)
+                yield return null;
+
+                if (UnknownJobNetIdToWaitingTaskUpdates.TryGetValue(packet.JobNetId, out var queue))
                 {
-                    NetworkedStationController.RequestSpecificJobs([packet.JobNetId], null);
-                    yield return AwaitConditionOrTimeout((() => !NetworkedStationController.PendingJobs.Contains(packet.JobNetId)), 10f, 0.5f);
+                    queue.Enqueue(packet);
                 }
-
-                if ((NetworkedStationController.WaitingNSCs.Any()) || (NetworkedStationController.DelayedJobs.Contains(packet.JobNetId)))
+                else if (jobExists)
                 {
-                    if (NetworkedStationController.WaitingNSCs.Any())
-                    {
-                        Multiplayer.LogDebug(() => $"NetworkClient.ProcessClientboundTaskUpdatePackets: Stations are waiting for new jobs, task updates will be processed later");
-                        yield return NetworkedTask.AwaitConditionOrTimeout(() => !NetworkedStationController.WaitingNSCs.Any(), 10f, 0.5f, () => Multiplayer.LogWarning($"NetworkClient.ProcessClientboundTaskUpdatePackets for job with netId {packet.JobNetId} timed out waiting for waitingNSCs"));
-                    }
-
-                    if (NetworkedStationController.DelayedJobs.Contains(packet.JobNetId))
-                    {
-                        Multiplayer.LogDebug(() => $"NetworkClient.ProcessClientboundTaskUpdatePackets: Job with netId {packet.JobNetId} is delayed in its creation, will wait with task updating");
-                        yield return NetworkedTask.AwaitConditionOrTimeout(() => !NetworkedStationController.DelayedJobs.Contains(packet.JobNetId), 10f, 0.5f, () => Multiplayer.LogWarning($"NetworkClient.ProcessClientboundTaskUpdatePackets timed out waiting for delayed job with netId {packet.JobNetId}"));
-                    }
-                }
-
-                if (NetworkedJob.Get(packet.JobNetId, out netJob) && NetworkedTask.TryGet(packet.TaskNetId, out NetworkedTask netTask) && netTask != null)
-                {
-                    netTask.ApplyUpdate(packet);
+                    ProcessPacket(packet);
                 }
                 else
                 {
-                    Multiplayer.LogError($"Received task update for taskNetId {packet.TaskNetId} of job [{netJob?.Job.ID ?? "!unknown ID!"}, {packet.JobNetId}] but netTask was not found!", true);
-                    NetworkedStationController.PendingJobs.Remove(packet.JobNetId);
-                    continue;
+                    queue = new([packet]);
+                    UnknownJobNetIdToWaitingTaskUpdates.Add(packet.JobNetId, queue);
+                    CoroutineManager.Instance.StartCoroutine(TaskUpdateJobWaiting(packet.JobNetId));
                 }
 
                 yield return WaitFor.EndOfFrame;
@@ -185,8 +175,62 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
         }
     }
 
+    private static IEnumerator TaskUpdateJobWaiting(ushort jobNetId)
+    {
+        Multiplayer.LogDebug(() => $"{nameof(TaskUpdateJobWaiting)}Coro started for jobNetId {jobNetId}");
+        if (UnknownJobNetIdToWaitingTaskUpdates.TryGetValue(jobNetId, out var queue))
+        {
+            while (queue.Count > 0)
+            {
+                ClientboundTaskUpdatePacket packet = queue.Dequeue();
+                if (!NetworkedJob.Get(jobNetId, out var _))
+                {
+                    Multiplayer.Log($"Processing ClientboundTaskUpdatePacket for task with id {packet.TaskNetId} of unknown job with netId {jobNetId} sent request and waits.");
+                    NetworkedStationController.RequestSpecificJobs([jobNetId], null);
+                    yield return AwaitConditionOrTimeout((() => !NetworkedStationController.PendingJobs.Contains(jobNetId)), 10f, 0.5f, () => Multiplayer.LogWarning($"NetworkClient.ProcessClientboundTaskUpdatePackets job with netId {jobNetId} still pending after timeout!"));
+
+                    if (NetworkedStationController.WaitingNSCs.Any())
+                    {
+                        Multiplayer.LogDebug(() => $"NetworkClient.ProcessClientboundTaskUpdatePackets: Stations are waiting for new jobs, task updates will be processed later");
+                        yield return NetworkedTask.AwaitConditionOrTimeout(() => !NetworkedStationController.WaitingNSCs.Any(), 20f, 0.5f, () => Multiplayer.LogWarning($"NetworkClient.ProcessClientboundTaskUpdatePackets for job with netId {jobNetId} timed out waiting for waitingNSCs {((Func<string>)(() =>
+                        {
+                            StringBuilder names = new();
+                            foreach (var id in NetworkedStationController.WaitingNSCs) if (NetworkedStationController.TryGet(id, out StationController sc)) names.Append($"{sc.logicStation.ID}, ");
+                            return names.ToString();
+                        }))()}"));
+                    }
+
+                    if (NetworkedStationController.DelayedJobs.Contains(jobNetId))
+                    {
+                        Multiplayer.LogDebug(() => $"NetworkClient.ProcessClientboundTaskUpdatePackets: Job with netId {jobNetId} is delayed in its creation, will wait with task updating");
+                        yield return NetworkedTask.AwaitConditionOrTimeout(() => !NetworkedStationController.DelayedJobs.Contains(jobNetId), 10f, 0.5f, () => Multiplayer.LogWarning($"NetworkClient.ProcessClientboundTaskUpdatePackets timed out waiting for delayed job with netId {jobNetId}"));
+                    }
+                }
+                ProcessPacket(packet);
+            }
+            yield return null;
+            UnknownJobNetIdToWaitingTaskUpdates.Remove(jobNetId);
+        }
+    }
+
+    private static bool ProcessPacket(ClientboundTaskUpdatePacket packet)
+    {
+        if (NetworkedJob.Get(packet.JobNetId, out NetworkedJob netJob) && NetworkedTask.TryGet(packet.TaskNetId, out NetworkedTask netTask) && netTask != null)
+        {
+            netTask.ApplyUpdate(packet);
+            return true;
+        }
+        else
+        {
+            Multiplayer.LogError($"Received task update for taskNetId {packet.TaskNetId} of job [{netJob?.Job.ID ?? "!unknown ID!"}, {packet.JobNetId}] but netTask was not found!", true);
+            NetworkedStationController.PendingJobs.Remove(packet.JobNetId);
+            return false;
+        }
+    }
+
     public static IEnumerator AwaitConditionOrTimeout(Func<bool> condition, float timeout, float checkInterval = 0.1f, Action onTimeout = null)
     {
+        yield return null;
         var startTime = Time.unscaledTime;
         while (!condition.Invoke() && Time.unscaledTime - startTime < timeout)
         {
@@ -203,14 +247,23 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
             Task.SetState(packet.NewState);
             Task.taskStartTime = packet.TaskStartTime;
             Task.taskFinishTime = packet.TaskFinishTime;
-            Multiplayer.LogDebug(() => $"NetworkClient.ProcessClientboundTaskUpdatePackets: Successful task state update for task with id {packet.TaskNetId}");
+            Multiplayer.Log($"NetworkClient.ProcessClientboundTaskUpdatePackets: Successful task state update for task with id {packet.TaskNetId}");
         }
 
         if (packet.ReplaceDestTrack == true)
         {
             var track = (NetworkedRailTrack.TryGet(packet.DestTrackId, out RailTrack railTrack) ? railTrack.LogicTrack() : null);
             if (track != null) Traverse.Create(Task).Field("destinationTrack").SetValue(track);
-            Multiplayer.LogDebug(() => $"NetworkClient.ProcessClientboundTaskUpdatePackets: Successful destination track update for task with id {packet.TaskNetId}");
+
+            if (NetJob.JobBooklet != null)
+            {
+                var booklet = NetJob.JobBooklet.GetTrackedItem<JobBooklet>();
+                var rtBase = booklet?.GetComponentInParent<RenderedTexturesBase>();
+                rtBase?.textures?.Do(t => UnityEngine.Object.Destroy(t));
+                if (booklet.gameObject != null) BookletCreator_Job.Render(booklet.gameObject, new(Task.Job));
+            }
+
+            Multiplayer.Log($"NetworkClient.ProcessClientboundTaskUpdatePackets: Successful destination track update for task with id {packet.TaskNetId}");
         }
 
         if (packet.ReplaceCar == true)
@@ -224,8 +277,8 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
             else
             {
                 var cars = Traverse.Create(Task).Field("cars").GetValue<IList<Car>>();
-                Car carToReplace = cars.FirstOrDefault(c => c.ID == car.ID);
-                if (cars != null && cars.Contains(carToReplace))
+                Car carToReplace = cars?.FirstOrDefault(c => c.ID == car.ID);
+                if (cars != null && carToReplace != null && cars.Contains(carToReplace))
                 {
                     var job = Task.Job;
                     var jobToCarsDict = JobsManager.Instance.jobToJobCars;
@@ -234,10 +287,10 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
 
                     cars.Replace(carToReplace, car);
                     NetworkedStationController.UpdateCarPlates([packet.CarNetID], job.ID);
-                    Multiplayer.LogDebug(() => $"ProcessClientboundTaskUpdatePackets() successfully updated car reference {car.ID} in {Task.GetType().Name} with netId {packet.TaskNetId} for job {Task.Job.ID}");
+                    Multiplayer.Log($"ProcessClientboundTaskUpdatePackets() successfully updated car reference {car.ID} in {Task.GetType().Name} with netId {packet.TaskNetId} for job {Task.Job.ID}");
                 }
                 else
-                    Multiplayer.LogWarning($"{Task.GetType().Name} with netId {packet.TaskNetId} for job {Task.Job.ID} doesn't have relevant cars!");
+                    Multiplayer.LogWarning($"{Task.GetType().Name} with netId {packet.TaskNetId} for job {Task.Job.ID} doesn't have relevant cars, or task cars are null!");
             }
         }
     }

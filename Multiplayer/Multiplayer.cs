@@ -261,7 +261,7 @@ public static class Multiplayer
         if (!toConsole)
             WriteLog($"[Debug] {resolver.Invoke()}");
         else
-            UnityEngine.Debug.Log($"{PrefixLog($"[Debug] {resolver.Invoke()}", toConsole)}");
+            UnityEngine.Debug.Log($"{PrefixLog($"[Debug] {resolver.Invoke()}", toConsole)} ");
     }
 
     public static void Log(object msg, bool toConsole = false)
@@ -269,7 +269,7 @@ public static class Multiplayer
         if (!toConsole)
             WriteLog($"[Info] {msg}");
         else
-            UnityEngine.Debug.Log($"{PrefixLog($"[Info] {msg}", toConsole)}");
+            UnityEngine.Debug.Log($"{PrefixLog($"[Info] {msg.ToString()}", toConsole)} ");
     }
 
     public static void LogWarning(object msg, bool toConsole = false)
@@ -277,7 +277,7 @@ public static class Multiplayer
         if (!toConsole && !Settings.LogToConsole)
             WriteLog($"[Warning] {msg}");
         else
-            UnityEngine.Debug.LogWarning($"{PrefixLog($"[Warning] {msg}", toConsole)}");
+            UnityEngine.Debug.LogWarning($"{PrefixLog($"[Warning] {msg.ToString()}", toConsole)} ");
     }
 
     public static void LogError(object msg, bool toConsole = false)
@@ -285,7 +285,7 @@ public static class Multiplayer
         if (!toConsole && !Settings.LogToConsole)
             WriteLog($"[Error] {msg}");
         else
-            UnityEngine.Debug.LogError($"{PrefixLog($"[Error] {msg}", toConsole)}");
+            UnityEngine.Debug.LogError($"{PrefixLog($"[Error] {msg.ToString()}", toConsole)} ");
     }
 
     public static void LogException(object msg, Exception e, bool toConsole = false)
@@ -294,7 +294,7 @@ public static class Multiplayer
             ModEntry.Logger.LogException(PrefixLog($"{(msg)}"), e);
         else
         {
-            UnityEngine.Debug.Log($"{PrefixLog($"[Exception] {msg}", toConsole)}");
+            UnityEngine.Debug.Log($"{PrefixLog($"[Exception] {msg.ToString()}", toConsole)} ");
             UnityEngine.Debug.LogException(e);
         }
     }
@@ -304,7 +304,7 @@ public static class Multiplayer
         string str = PrefixLog(msg, toConsole);
         if (Settings.EnableLogFile)
             File.AppendAllLines(LOG_FILE, new[] { str });
-        if (!toConsole)
+        if (!toConsole && !Settings.LogToConsole)
             ModEntry.Logger.Log(str);
         else
             UnityEngine.Debug.Log(str);

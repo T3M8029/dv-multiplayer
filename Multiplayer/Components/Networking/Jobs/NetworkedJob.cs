@@ -253,7 +253,7 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
         }
 
         NetworkedTask taskObj = new GameObject().AddComponent<NetworkedTask>();
-        taskObj.Initialize(task, netId);
+        taskObj.Initialize(task, this, netId);
         taskObj.name = $"{Job.ID}-{taskObj.NetId}";
         taskObj.transform.SetParent(transform);
     }
@@ -359,6 +359,8 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
 
         if (joItem != null)
         {
+            Station?.StationController.spawnedJobOverviews?.Remove(joItem);
+
             var itemBase = joItem.GetComponent<ItemBase>();
             itemBase?.ForceEndInteraction();
             itemBase?.InContainer?.RemoveItem(itemBase.gameObject, false, true);
