@@ -1,9 +1,11 @@
+using DV.Booklets;
 using DV.CabControls;
 using DV.InventorySystem;
 using DV.Logic.Job;
 using Multiplayer.Components.Networking.World;
 using Multiplayer.ModCompatibility;
 using Multiplayer.Networking.Data.Jobs;
+using Multiplayer.Patches.Jobs;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -177,7 +179,7 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
         job.JobCompleted += OnJobCompleted;
         job.JobExpired += OnJobExpired;
 
-        if (PersistentJobs.Active)
+        if (PersistentJobs.Active && NetworkLifecycle.Instance.IsHost())
         {
             PersistentJobs.OnTrackChanged += OnJobTrackChanged;
             PersistentJobs.OnCarChanged += OnJobCarChanged;
@@ -307,8 +309,11 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
 
     private void OnJobCarChanged((Job, Car) jct)
     {
-        Multiplayer.LogDebug(() => $"OnJobCarChanged() fired for {jct.Item2.ID} in {jct.Item1.ID}");
-        CoroutineManager.Instance.Run(OnJobCarChangedDelayed(jct));
+        if (jct.Item1 == this.Job)
+        {
+            Multiplayer.LogDebug(() => $"OnJobCarChanged() fired for {jct.Item2.ID} in {jct.Item1.ID}");
+            CoroutineManager.Instance.Run(OnJobCarChangedDelayed(jct));
+        }
     }
 
     private IEnumerator OnJobCarChangedDelayed((Job, Car) jct)
@@ -332,6 +337,39 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
                 });
 
         yield break;
+    }
+
+    public JobOverview ForceSpawnOverviewHost()
+    {
+        if (JobOverview != null) return _jobOverview.GetTrackedItem<JobOverview>();
+
+        var stationController = this.Station.StationController;
+        if (stationController.processedNewJobs.Add(this.Job))
+        {
+            return CreateJO(stationController);
+        }
+        else
+        {
+            if (JobOverview_Patch.JobToJobOverview.TryGetValue(this.Job, out var jobOverview) && jobOverview != null)
+            {
+                JobOverview_Patch.InitOverview(jobOverview, this);
+                return jobOverview;
+            }
+            else
+            {
+                Multiplayer.LogWarning($"{stationController.logicStation.ID}.processedNewJobs contained {Job.ID} but overview was null, creating replacement!");
+                return CreateJO(stationController);
+            }
+        }
+    }
+
+    private JobOverview CreateJO(StationController stationController)
+    {
+        PointOnPlane pointOnPlane = stationController.jobBookletSpawnSurface;
+        ValueTuple<Vector3, Quaternion> valueTuple = ((pointOnPlane != null) ? pointOnPlane.GetRandomPointWithRotationOnPlane() : new ValueTuple<Vector3, Quaternion>(stationController.transform.position, stationController.transform.rotation));
+        var jobOverview = BookletCreator.CreateJobOverview(this.Job, valueTuple.Item1, valueTuple.Item2, WorldMover.OriginShiftParent);
+        stationController.spawnedJobOverviews.Add(jobOverview);
+        return jobOverview;
     }
 
     public void AddReport(NetworkedItem item)

@@ -115,7 +115,7 @@ public class Settings : UnityModManager.ModSettings, IDrawable
     [Draw("Maximum Latency (ms)", VisibleOn = "SimulateLatency|true")]
     public int SimulationMaxLatency = 100;
     [Draw("Active Connection Timeout (ms)", VisibleOn = "ShowAdvancedSettings|true")]
-    public int ActiveConnectionTimeout = 5000;
+    public int ActiveConnectionTimeout = 15000;
     public bool ForceJson = false;
 #if DEBUG
     [Draw("Export Save Data On Load", VisibleOn = "ShowAdvancedSettings|true")]

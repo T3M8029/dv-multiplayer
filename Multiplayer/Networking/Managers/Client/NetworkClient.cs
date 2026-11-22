@@ -1225,6 +1225,8 @@ public class NetworkClient : NetworkManager
         if (NetworkLifecycle.Instance.IsHost())
             return;
 
+        if (packet.JobsManagersTime != 0) JobsManager.Instance.LoadTime(packet.JobsManagersTime);
+
         if (!NetworkedStationController.Get(packet.StationNetId, out NetworkedStationController networkedStationController))
         {
             LogError($"OnClientboundJobsCreatePacket() {packet.StationNetId} does not exist!");
@@ -1243,6 +1245,7 @@ public class NetworkClient : NetworkManager
         if (NetworkLifecycle.Instance.IsHost()) return;
 
         LogDebug(() => $"Received ClientboundJobsUpdatePacket for station with id {packet.StationNetId} with {packet.JobUpdates.Length} potential updates");
+        if (packet.JobsManagersTime != 0) JobsManager.Instance.LoadTime(packet.JobsManagersTime);
 
         ClientboundJobUpdateQueue.Enqueue(packet.Clone());
         if (!jobUpdateProcessing)
@@ -1255,6 +1258,8 @@ public class NetworkClient : NetworkManager
 
     private IEnumerator ProcessClientboundJobUpdatePackets()
     {
+        yield return NetworkedTask.AwaitConditionOrTimeout(() => LoadingState > PlayerLoadingState.ReadyForJobs, 300f, 0.25f, () => Multiplayer.LogError($"Player loading state is still {NetworkLifecycle.Instance.Client.LoadingState} which is not enough for processing job and task updates, yet they are here!", true));
+
         while (ClientboundJobUpdateQueue.Count > 0)
         {
             var packet = ClientboundJobUpdateQueue.Dequeue();
@@ -1281,6 +1286,7 @@ public class NetworkClient : NetworkManager
         if (NetworkLifecycle.Instance.IsHost()) return;
 
         LogDebug(() => $"Received ClientboundTaskUpdatePacket for task with id {packet.TaskNetId} of job with id {packet.JobNetId}");
+        if (packet.JobsManagersTime != 0) JobsManager.Instance.LoadTime(packet.JobsManagersTime);
 
         NetworkedTask.ClientboundTaskUpdateQueue.Enqueue(packet.Clone());
         if (!NetworkedTask.taskUpdateProcessing)
@@ -1342,6 +1348,7 @@ public class NetworkClient : NetworkManager
                 {
                     networkedJob.ValidatorResponseReceived = true;
                     Log($"Validating of job [{networkedJob.Job.ID}, {packet.JobNetId}] has been accepted by the server");
+                        networkedJob.DestroyJobOverview();
                 }
                 break;
             case JobState.Completed:
@@ -1349,6 +1356,7 @@ public class NetworkClient : NetworkManager
                 {
                     networkedJob.ValidatorResponseReceived = true;
                     Log($"Job was [{networkedJob.Job.ID}, {packet.JobNetId}] completed per the server");
+                        networkedJob.DestroyJobBooklet();
                 }
                 else if (packet.ValidationType == ValidationType.JobOverview)
                 {
@@ -1966,7 +1974,7 @@ public class NetworkClient : NetworkManager
             GenerateJobs = generateJobs,
             SpecificJobsNetIds = specificJobs,
             ExcludeJobNetId = alreadyPresent
-        }, DeliveryMethod.ReliableUnordered);
+        }, DeliveryMethod.ReliableOrdered);
     }
 
     public void SendChat(string message)

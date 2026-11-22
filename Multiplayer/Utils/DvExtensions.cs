@@ -1,8 +1,10 @@
 using DV.Interaction;
 using DV.KeyboardInput;
 using DV.Localization;
+using DV.Logic.Job;
 using DV.UI;
 using DV.UIFramework;
+using HarmonyLib;
 using Multiplayer.Components.Networking;
 using Multiplayer.Components.Networking.Train;
 using Multiplayer.Components.Networking.World;
@@ -138,6 +140,8 @@ public static class DvExtensions
 
         return result;
     }
+
+    public static IList<Car> GetCars(this Task task) => Traverse.Create(task).Field("cars").GetValue<IList<Car>>();
 
     public static bool PlayerCanReach(this GameObject item, ServerPlayer player, float extraRange = 0f)
     {

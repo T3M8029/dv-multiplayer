@@ -1,6 +1,5 @@
 using DV.Logic.Job;
 using DV.ThingTypes;
-using DV.Utils;
 using HarmonyLib;
 using LiteNetLib.Utils;
 using MPAPI.Types;
@@ -39,8 +38,9 @@ public class JobData
 
         //Multiplayer.Log($"JobData.FromJob({netStation.name}, {job.ID}, {networkedJob.Job.Value})");
 
-        if (networkedJob.Job.State == JobState.Available)
+        if (job.State == JobState.Available)
         {
+
             if (networkedJob.JobOverview != null)
             {
                 itemNetId = networkedJob.JobOverview.NetId;
@@ -74,6 +74,10 @@ public class JobData
             {
                 Multiplayer.LogWarning($"Job report is null for [{job.ID}, {networkedJob.NetId}], clients won't get it!");
             }
+        }
+        else
+        {
+            Multiplayer.LogWarning($"JobData.FromJob() Job [{job.ID}, {networkedJob.NetId}] is in unhandled state {job.State}, papers won't be synced!");
         }
 
         return new JobData

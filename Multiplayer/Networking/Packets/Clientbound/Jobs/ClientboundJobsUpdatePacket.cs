@@ -1,16 +1,18 @@
+using DV.Logic.Job;
 using Multiplayer.Components.Networking.Jobs;
 using Multiplayer.Components.Networking.World;
-using System.Collections.Generic;
 using Multiplayer.Networking.Data.Items;
 using Multiplayer.Networking.Data.Jobs;
+using System.Collections.Generic;
 
 namespace Multiplayer.Networking.Packets.Clientbound.Jobs;
 public class ClientboundJobsUpdatePacket
 {
     public uint StationNetId { get; set; }
     public JobUpdateStruct[] JobUpdates { get; set; }
+    public float JobsManagersTime { get; set; }
 
-    public ClientboundJobsUpdatePacket Clone() => new() { StationNetId = StationNetId, JobUpdates = JobUpdates };
+    public ClientboundJobsUpdatePacket Clone() => new() { StationNetId = StationNetId, JobUpdates = JobUpdates, JobsManagersTime = JobsManagersTime };
 
     public static ClientboundJobsUpdatePacket FromNetworkedJobs(uint stationNetID, NetworkedJob[] jobs)
     {
@@ -60,7 +62,8 @@ public class ClientboundJobsUpdatePacket
         return new ClientboundJobsUpdatePacket
         {
             StationNetId = stationNetID,
-            JobUpdates = jobData.ToArray()
+            JobUpdates = jobData.ToArray(),
+            JobsManagersTime = JobsManager.Instance.Time
         };
     }
 }

@@ -4,6 +4,8 @@ using DV.Logic.Job;
 using HarmonyLib;
 using Multiplayer.Components.Networking.Train;
 using Multiplayer.Components.Networking.World;
+using Multiplayer.Networking.Data;
+using Multiplayer.Networking.Managers;
 using Multiplayer.Networking.Packets.Clientbound.Jobs;
 using Multiplayer.Utils;
 using System;
@@ -101,7 +103,7 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
             taskToNetworkedTask.Remove(Task);
     }
 
-    public static void DoOnActualTask(Task task, Action<Task> action)
+    public static void DoOnActualTask(Task task, Action<Task> action, bool alsoOnParallelAndSequential = false)
     {
         if (task is ParallelTasks || task is SequentialTasks)
         {
@@ -109,6 +111,8 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
                 .Field("tasks")
                 .GetValue<IEnumerable<Task>>()
                 .Do(t => DoOnActualTask(t, action));
+
+            if (alsoOnParallelAndSequential) action(task);
         }
         else
         {
@@ -136,13 +140,15 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
 
     public void UpdateCar(Car car)
     {
-        if (NetworkedTrainCar.TryGetNetId(car, out var carNetId) && NetworkedJob.TryGetNetId(Task.Job, out var jobNetId)) NetworkLifecycle.Instance.Server.SendTaskCarUpdate(jobNetId, NetId, carNetId);
+        if (NetworkedTrainCar.TryGetNetId(car, out var carNetId) && NetworkedJob.TryGetNetId(Task.Job, out var jobNetId) && Task.GetCars()?.Contains(car) == true) NetworkLifecycle.Instance.Server.SendTaskCarUpdate(jobNetId, NetId, carNetId);
     }
 
     public static IEnumerator ProcessClientboundTaskUpdatePackets()
     {
         try
         {
+            yield return AwaitConditionOrTimeout(() => NetworkLifecycle.Instance.Client.LoadingState > PlayerLoadingState.ReadyForJobs, 300f, 0.25f, () => Multiplayer.LogError($"Player loading state is still {NetworkLifecycle.Instance.Client.LoadingState} which is not enough for processing job and task updates, yet they are here!", true));
+                
             while (ClientboundTaskUpdateQueue.Count > 0)
             {
                 ClientboundTaskUpdatePacket packet = ClientboundTaskUpdateQueue.Dequeue();
@@ -185,6 +191,7 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
                     Multiplayer.Log($"Processing ClientboundTaskUpdatePacket for task of unknown job with netId {jobNetId} sent request and waits.");
                     NetworkedStationController.RequestSpecificJobs([jobNetId], null);
                     yield return AwaitConditionOrTimeout((() => !NetworkedStationController.PendingJobs.Contains(jobNetId)), 20f, 0.5f, () => Multiplayer.LogWarning($"NetworkClient.ProcessClientboundTaskUpdatePackets job with netId {jobNetId} still pending after timeout!"));
+                    yield return null;
 
                     if (NetworkedStationController.WaitingNSCs.Any())
                     {
@@ -211,7 +218,7 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
                 }
                 else
                 {
-                    Multiplayer.LogWarning($"Job with netId {jobNetId} still not present, throwing away task updates!");
+                    Multiplayer.LogError($"Job with netId {jobNetId} still not present, throwing away task updates!", true);
                     NetworkedStationController.PendingJobs.Remove(jobNetId);
                     break;
                 }
@@ -232,14 +239,14 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
         }
     }
 
-    public static IEnumerator AwaitConditionOrTimeout(Func<bool> condition, float timeout, float checkInterval = 0.1f, Action onTimeout = null)
+    public static IEnumerator AwaitConditionOrTimeout(Func<bool> condition, float timeoutSeconds, float checkIntervalSeconds = 0.1f, Action onTimeout = null)
     {
         var startTime = Time.unscaledTime;
-        while (!condition.Invoke() && Time.unscaledTime - startTime < timeout)
+        while (!condition.Invoke() && Time.unscaledTime - startTime < timeoutSeconds)
         {
-            yield return WaitFor.SecondsRealtime(checkInterval);
+            yield return WaitFor.SecondsRealtime(checkIntervalSeconds);
         }
-        if ((onTimeout != null) && (Time.unscaledTime - startTime >= timeout)) onTimeout.Invoke();
+        if ((onTimeout != null) && !condition.Invoke() && (Time.unscaledTime - startTime >= timeoutSeconds)) onTimeout.Invoke();
     }
 
     private IEnumerator ApplyUpdate(ClientboundTaskUpdatePacket packet)
@@ -285,7 +292,7 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
         }
         else
         {
-            var cars = Traverse.Create(Task).Field("cars").GetValue<IList<Car>>();
+            var cars = Task.GetCars();
             Car carToReplace = cars?.FirstOrDefault(c => c.ID == car.ID);
             if (cars != null && carToReplace != null && cars.Contains(carToReplace))
             {
