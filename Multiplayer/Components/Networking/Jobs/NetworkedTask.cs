@@ -63,7 +63,7 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
     public static bool taskUpdateProcessing = false;
 
     public static readonly Dictionary<ushort, Queue<ClientboundTaskUpdatePacket>> UnknownJobNetIdToWaitingTaskUpdates = [];
-
+    private static HashSet<NetworkedTask> needReRender = [];
     protected override bool IsIdServerAuthoritative => true;
 
     public Task Task { get; private set; }
@@ -172,6 +172,13 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
 
                 yield return WaitFor.EndOfFrame;
             }
+
+            yield return null;
+            foreach (var task in needReRender)
+            {
+                yield return task.ReRenderBooklet();
+                needReRender.Remove(task);                
+            }
         }
         finally
         {
@@ -259,20 +266,7 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
         if (packet.ReplaceDestTrack == true)
         {
             ReplaceDestTrack(packet);
-
-            if (NetJob.JobBooklet != null)
-            {
-                var booklet = NetJob.JobBooklet.GetTrackedItem<JobBooklet>();
-                var rtBase = booklet?.GetComponent<RenderedTexturesBase>();
-                if (rtBase != null)
-                {
-                    rtBase.OnDestroy();
-                    rtBase.generated = false;
-                    rtBase.bookletTextureGenerator = null;
-                }
-                yield return null;
-                if (booklet?.gameObject != null) BookletCreator_Job.Render(booklet.gameObject, new(Task.Job));
-            }
+            needReRender.Add(this);
         }
 
         if (packet.ReplaceCar == true)
@@ -282,6 +276,23 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
             ReplaceCar(packet);
         }
         yield return WaitFor.EndOfFrame;
+    }
+
+    private IEnumerator ReRenderBooklet()
+    {
+        if (NetJob.JobBooklet != null)
+        {
+            var booklet = NetJob.JobBooklet.GetTrackedItem<JobBooklet>();
+            var rtBase = booklet?.GetComponent<RenderedTexturesBase>();
+            if (rtBase != null)
+            {
+                rtBase.OnDestroy();
+                rtBase.generated = false;
+                rtBase.bookletTextureGenerator = null;
+            }
+            yield return null;
+            if (booklet?.gameObject != null) BookletCreator_Job.Render(booklet.gameObject, new(Task.Job));
+        }
     }
 
     private void ReplaceCar(ClientboundTaskUpdatePacket packet)
@@ -301,9 +312,9 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
                 if (jobToCarsDict.TryGetValue(job, out var dictCars))
                     jobToCarsDict[job] = (dictCars?.Replace(carToReplace, car).ToHashSet());
 
-                if (NetworkedJob.Get(packet.JobNetId, out NetworkedJob netJob) && NetworkedTrainCar.TryGetNetId(carToReplace, out var carId))
+                if (NetworkedJob.Get(packet.JobNetId, out NetworkedJob netJob))
                 {
-                    netJob.JobCars.Replace(carId, packet.CarNetID);
+                    netJob.JobCars[car.ID] = packet.CarNetID;
                 }
 
                 cars.Replace(carToReplace, car);

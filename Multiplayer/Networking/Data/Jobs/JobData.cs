@@ -265,6 +265,18 @@ public class JobData
         return result.ToList();
     }
 
+    public Dictionary<string, ushort> GetCarsWithID()
+    {
+        Dictionary<string, ushort> result = [];
+
+        foreach (var cid in GetCars())
+        {
+            if (NetworkedTrainCar.TryGet(cid, out Car car))
+                result.Add(car.ID, cid);
+        }
+
+        return result;
+    }
 }
 
 public struct StationsChainNetworkData

@@ -1259,6 +1259,8 @@ public class NetworkClient : NetworkManager
 
     private IEnumerator ProcessClientboundJobUpdatePackets()
     {
+        try
+    {
         yield return NetworkedTask.AwaitConditionOrTimeout(() => LoadingState > PlayerLoadingState.ReadyForJobs, 300f, 0.25f, () => Multiplayer.LogError($"Player loading state is still {NetworkLifecycle.Instance.Client.LoadingState} which is not enough for processing job and task updates, yet they are here!", true));
 
         while (ClientboundJobUpdateQueue.Count > 0)
@@ -1278,8 +1280,11 @@ public class NetworkClient : NetworkManager
 
             yield return networkedStationController.UpdateJobs(packet.JobUpdates);
         }
-
+        }
+        finally
+        {
         jobUpdateProcessing = false;
+    }
     }
 
     private void OnClientboundTaskUpdatePacket(ClientboundTaskUpdatePacket packet)
@@ -1946,7 +1951,7 @@ public class NetworkClient : NetworkManager
             JobNetId = job.NetId,
             StationNetId = station.NetId,
             validationType = job.ValidationType
-        }, DeliveryMethod.ReliableUnordered);
+        }, DeliveryMethod.ReliableOrdered);
     }
 
     public void SendWarehouseRequest(WarehouseAction action, ushort netId)

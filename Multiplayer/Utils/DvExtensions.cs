@@ -218,5 +218,19 @@ public static class DvExtensions
         return source.Select(x => EqualityComparer<T>.Default.Equals(x, oldValue) ? newValue : x);
     }
 
+    public static bool Replace<TKey, TValue>(this IDictionary<TKey, TValue> source, TKey oldKey, TKey newKey, TValue newValue = default)
+    {
+        if (source == null)
+            throw new ArgumentNullException(nameof(source));
+
+        if (!source.TryGetValue(oldKey, out var oldValue))
+            return false;
+
+        source.Remove(oldKey);
+        source.Add(newKey, newValue is null ? oldValue : newValue);
+
+        return true;
+    }
+
     #endregion
 }

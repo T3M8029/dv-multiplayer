@@ -10,14 +10,14 @@ namespace Multiplayer.Patches.Jobs;
 public static class TaskPatch
 {
     [HarmonyPatch(nameof(Task.SetState))]
-    [HarmonyPrefix]
-    public static void SetStatePrefix(Task __instance, TaskState newState)
+    [HarmonyPostfix]
+    public static void SetStatePostfix(Task __instance, TaskState newState)
     {
         if (!NetworkLifecycle.Instance.IsHost())
             return;
 
-        //if (newState == TaskState.InProgress)
-        //    return;
+        if (newState == TaskState.InProgress)
+            return;
 
 
         Multiplayer.LogDebug(()=>$"Task.SetState() called for jobId: {__instance.Job.ID}, taskType: {__instance.InstanceTaskType}, newState: {newState}");
@@ -28,6 +28,14 @@ public static class TaskPatch
         }
 
         networkedTask.SetState(newState);
+    }
+
+    //disallow tasks to "jump back" to InProgress after being Done once to avoid C/S timing inconsistencies 
+    [HarmonyPatch(nameof(Task.SetState))]
+    [HarmonyPrefix]
+    public static bool SetStatePrefix(Task __instance, TaskState newState)
+    {
+        return __instance.state != TaskState.Done || newState != TaskState.InProgress;
     }
 
     [HarmonyPatch(nameof(Task.SetJobBelonging))]

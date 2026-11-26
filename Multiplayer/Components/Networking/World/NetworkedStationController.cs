@@ -411,7 +411,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
         Job newJob = newJobData.newJob;
         var netIdToTask = newJobData.netIdToTask;
 
-        var carNetIds = jobData.GetCars();
+        var carNetIds = jobData.GetCarsWithID();
 
         NetworkedJob networkedJob = CreateNetworkedJob(newJob, jobData.NetID, carNetIds, netIdToTask);
         NetworkedJobs.Add(networkedJob);
@@ -422,14 +422,14 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
                 StationController.logicStation.AddJobToStation(newJob);
                 GenerateOverview(networkedJob, jobData.ItemNetID, jobData.ItemPosition);
                 Multiplayer.LogDebug(() => $"AddJob({jobData.ID}, state:{JobState.Available}) Starting plate update {newJob.ID} count: {jobData.GetCars().Count}");
-                UpdateCarPlates(carNetIds, newJob.ID);
+                UpdateCarPlates(carNetIds.Values, newJob.ID);
                 break;
 
             case JobState.InProgress:
                 BaseNotActiveJobAdd(newJob, jobData.StartTime, jobData.FinishTime);
                 GenerateBooklet(networkedJob, jobData.ItemNetID);
                 Multiplayer.LogDebug(() => $"AddJob({jobData.ID}, state:{JobState.InProgress}) Starting plate update {newJob.ID} count: {jobData.GetCars().Count}");
-                UpdateCarPlates(carNetIds, newJob.ID);
+                UpdateCarPlates(carNetIds.Values, newJob.ID);
                 break;
 
             case JobState.Completed:
@@ -510,7 +510,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
         return true;
     }
 
-    private NetworkedJob CreateNetworkedJob(Job job, ushort netId, List<ushort> carNetIds, Dictionary<ushort, Task> netIdToTask)
+    private NetworkedJob CreateNetworkedJob(Job job, ushort netId, Dictionary<string, ushort> carNetIds, Dictionary<ushort, Task> netIdToTask)
     {
         NetworkedJob networkedJob = new GameObject($"NetworkedJob {job.ID}").AddComponent<NetworkedJob>();
         networkedJob.NetId = netId;
@@ -672,7 +672,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
                     GenerateReport(netJob, updateData.ItemNetID, validator);
                     printed = true;
                 }
-                UpdateCarPlates(netJob.JobCars, string.Empty);
+                UpdateCarPlates(netJob.JobCars.Values, string.Empty);
                 netJob.DestroyJobBooklet();
                 break;
 
@@ -687,7 +687,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
                     BaseNotActiveJobAdd(netJob.Job, updateData.StartTime, updateData.FinishTime);
                     JobsManager.Instance.AbandonJob(netJob.Job);
                 }
-                UpdateCarPlates(netJob.JobCars, string.Empty);
+                UpdateCarPlates(netJob.JobCars.Values, string.Empty);
                 break;
 
             case JobState.Expired:
@@ -695,7 +695,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
                 JobsManager.Instance.currentJobs.Remove(netJob.Job);
                 netJob.DestroyJobOverview();
 
-                UpdateCarPlates(netJob.JobCars, string.Empty);
+                UpdateCarPlates(netJob.JobCars.Values, string.Empty);
                 break;
 
             default:
@@ -738,9 +738,9 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
     }
 
     //!Sometimes unreliable - potentially move this over to a server authoritative model, send packet to change when host fires TrainCar.UpdateJobIdOnCarPlates()
-    public static void UpdateCarPlates(List<ushort> carNetIds, string jobId)
+    public static void UpdateCarPlates(IEnumerable<ushort> carNetIds, string jobId)
     {
-        if (carNetIds == null || carNetIds.Count == 0)
+        if (carNetIds == null || carNetIds.Count() == 0)
             return;
 
         if (!CarPlateUpdates.Enqueue(new(carNetIds, jobId)))
@@ -847,7 +847,17 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
         else
         {
             Multiplayer.LogWarning($"GenerateOverview() Job [{networkedJob.Job.ID}, {networkedJob.NetId}] already has an overview, this shouldn't happen!" + Environment.StackTrace);
-            OverviewInit(networkedJob, itemNetId, JobOverview_Patch.JobToJobOverview[networkedJob.Job]);
+            if (JobOverview_Patch.JobToJobOverview.TryGetValue(networkedJob.Job, out var overview))
+            {
+                OverviewInit(networkedJob, itemNetId, overview);
+            }
+            else
+            {
+                Multiplayer.LogError($"Overview is not in dict, but SC.processedNewJobs has the job, this shouldn't happen! Creating one anew.", true);
+                Multiplayer.Log($"GenerateOverview([{networkedJob.Job.ID},{networkedJob.Job.jobType}], {itemNetId}) Position: {posData.Position}, Less currentMove: {posData.Position + WorldMover.currentMove}");
+                JobOverview jobOverview = BookletCreator.CreateJobOverview(networkedJob.Job, posData.Position + WorldMover.currentMove, posData.Rotation, WorldMover.OriginShiftParent);
+                OverviewInit(networkedJob, itemNetId, jobOverview);
+            }
         }
     }
 

@@ -144,7 +144,7 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
 
     public Action<NetworkedJob> OnJobDirty;
 
-    public List<ushort> JobCars = [];
+    public Dictionary<string, ushort> JobCars = [];
 
 
     private bool tasksInitialized = false;
