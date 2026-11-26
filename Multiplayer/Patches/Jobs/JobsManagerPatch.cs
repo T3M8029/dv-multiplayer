@@ -1,10 +1,11 @@
+using DV.Logic.Job;
+using HarmonyLib;
+using Multiplayer.Components.Networking;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using DV.Logic.Job;
-using HarmonyLib;
 
 namespace Multiplayer.Patches.Jobs
 {
@@ -17,7 +18,7 @@ namespace Multiplayer.Patches.Jobs
         public static bool Prefix(JobsManager __instance, float amountOfTimeToSkip)
         {
             __instance._time += amountOfTimeToSkip;
-            if (__instance.currentJobs.Count > 0)
+            if (NetworkLifecycle.Instance.IsHost() && __instance.currentJobs.Count > 0)
             {
                 __instance.currentJobs.ForEach(j => j.tasks.ForEach(t => t.UpdateTaskState()));
             }

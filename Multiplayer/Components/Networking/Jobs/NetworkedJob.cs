@@ -1,4 +1,5 @@
 using DV.Booklets;
+using DV.Booklets.Rendered;
 using DV.CabControls;
 using DV.InventorySystem;
 using DV.Logic.Job;
@@ -391,6 +392,23 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
             JobReports.Add(item);
             Cause = DirtyCause.JobReport;
             OnJobDirty?.Invoke(this);
+        }
+    }
+
+    public IEnumerator ReRenderBooklet()
+    {
+        if (this.JobBooklet != null)
+        {
+            var booklet = this.JobBooklet.GetTrackedItem<JobBooklet>();
+            var rtBase = booklet?.GetComponent<RenderedTexturesBase>();
+            if (rtBase != null)
+            {
+                rtBase.OnDestroy();
+                rtBase.generated = false;
+                rtBase.bookletTextureGenerator = null;
+            }
+            yield return null;
+            if (booklet?.gameObject != null) BookletCreator_Job.Render(booklet.gameObject, new(this.Job));
         }
     }
 

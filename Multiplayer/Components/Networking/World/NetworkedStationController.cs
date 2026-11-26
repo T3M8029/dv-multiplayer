@@ -422,14 +422,14 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
                 StationController.logicStation.AddJobToStation(newJob);
                 GenerateOverview(networkedJob, jobData.ItemNetID, jobData.ItemPosition);
                 Multiplayer.LogDebug(() => $"AddJob({jobData.ID}, state:{JobState.Available}) Starting plate update {newJob.ID} count: {jobData.GetCars().Count}");
-                UpdateCarPlates(carNetIds.Values, newJob.ID);
+                UpdateCarPlates(carNetIds.Values.ToArray(), newJob.ID);
                 break;
 
             case JobState.InProgress:
                 BaseNotActiveJobAdd(newJob, jobData.StartTime, jobData.FinishTime);
                 GenerateBooklet(networkedJob, jobData.ItemNetID);
                 Multiplayer.LogDebug(() => $"AddJob({jobData.ID}, state:{JobState.InProgress}) Starting plate update {newJob.ID} count: {jobData.GetCars().Count}");
-                UpdateCarPlates(carNetIds.Values, newJob.ID);
+                UpdateCarPlates(carNetIds.Values.ToArray(), newJob.ID);
                 break;
 
             case JobState.Completed:
@@ -465,12 +465,12 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
         StationController.logicStation.AddJobToStation(newJob);
         StationController.processedNewJobs.Add(newJob);
         JobsManager.Instance.TakeJob(newJob, true); //take job as if loaded from save to prevent debt controller kicking in
-        UpdateJobAndTaskTimes(newJob, startTime, finishTime);
+        UpdateJobAndTaskTimes(newJob, startTime, finishTime, true);
     }
 
-    private static void UpdateJobAndTaskTimes(Job newJob, float startTime, float finishTime)
+    private static void UpdateJobAndTaskTimes(Job newJob, float startTime, float finishTime, bool overwriteTimes = false)
     {
-        if (newJob.tasks.FirstOrDefault() != null) newJob.tasks.ForEach(jt => NetworkedTask.DoOnActualTask(jt, (t => { t.taskStartTime = startTime; if (finishTime > 0) t.taskFinishTime = finishTime; }), alsoOnParallelAndSequential: true));
+        newJob.tasks.ForEach(jt => NetworkedTask.DoOnActualTask(jt, (t => { if (overwriteTimes) t.taskStartTime = startTime; if (overwriteTimes) t.taskFinishTime = finishTime; }), alsoOnParallelAndSequential: true));
         newJob.startTime = startTime;
         newJob.finishTime = finishTime;
     }
@@ -578,8 +578,6 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
         yield return null;
         if (netJob == null) yield break;
 
-        UpdateJobAndTaskTimes(netJob.Job, job.StartTime, job.FinishTime);
-
         UpdateJobState(netJob, job);
         UpdateJobOverviewOrBooklet(netJob, job);
     }
@@ -646,7 +644,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
         {
             case JobState.InProgress:
                 JobsManager.Instance.TakeJob(netJob.Job, true); //take job as if loaded from save to prevent debt controller kicking in, have to overwrite the times again, as they fall to 0 if no other job is active
-                UpdateJobAndTaskTimes(netJob.Job, updateData.StartTime, updateData.FinishTime);
+                UpdateJobAndTaskTimes(netJob.Job, updateData.StartTime, updateData.FinishTime, true);
 
                 if (canPrint && netJob.JobBooklet == null)
                 {
@@ -672,7 +670,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
                     GenerateReport(netJob, updateData.ItemNetID, validator);
                     printed = true;
                 }
-                UpdateCarPlates(netJob.JobCars.Values, string.Empty);
+                UpdateCarPlates(netJob.JobCars.Values.ToArray(), string.Empty);
                 netJob.DestroyJobBooklet();
                 break;
 
@@ -687,7 +685,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
                     BaseNotActiveJobAdd(netJob.Job, updateData.StartTime, updateData.FinishTime);
                     JobsManager.Instance.AbandonJob(netJob.Job);
                 }
-                UpdateCarPlates(netJob.JobCars.Values, string.Empty);
+                UpdateCarPlates(netJob.JobCars.Values.ToArray(), string.Empty);
                 break;
 
             case JobState.Expired:
@@ -695,7 +693,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
                 JobsManager.Instance.currentJobs.Remove(netJob.Job);
                 netJob.DestroyJobOverview();
 
-                UpdateCarPlates(netJob.JobCars.Values, string.Empty);
+                UpdateCarPlates(netJob.JobCars.Values.ToArray(), string.Empty);
                 break;
 
             default:
