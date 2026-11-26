@@ -29,14 +29,17 @@ public static class JobOverview_Patch
 
     public static Dictionary<Job, JobOverview> JobToJobOverview = [];
 
+    // can the overview be instantiated by some other way than BookletCreator?, if yes, then something is needed here to catch those
     [HarmonyPatch(nameof(JobOverview.Start))]
     [HarmonyPrefix]
     private static bool Start(JobOverview __instance)
     {
         if (UnloadWatcher.isUnloading || UnloadWatcher.isQuitting) return false;
 
-        JobOverview existingJO = null;
-        if (!(__instance.job == null) || JobToJobOverview.TryGetValue(__instance.job, out existingJO))
+        if (__instance.job == null)
+            return true; //vanilla logs the error with a stacktrace already, no need to duplicate
+
+        if (JobToJobOverview.TryGetValue(__instance.job, out JobOverview existingJO))
         {
             if (existingJO != null)
             {
@@ -71,7 +74,7 @@ public static class JobOverview_Patch
         return true;
     }
 
-    private static IEnumerator WaitForNetJob(JobOverview __instance, Job jobToAssign)
+    public static IEnumerator WaitForNetJob(JobOverview __instance, Job jobToAssign)
     {
         yield return NetworkedTask.AwaitConditionOrTimeout(() => (NetworkedJob.TryGetFromJob(jobToAssign, out var _)), 10f, 0.1f, () => Multiplayer.LogError($"Timed out waiting for NetworkedJob of {jobToAssign.ID}"));
         if (NetworkedJob.TryGetFromJob(jobToAssign, out NetworkedJob networkedJob))
@@ -95,16 +98,18 @@ public static class JobOverview_Patch
     {
         Multiplayer.LogDebug(() => $"Overview for job {__instance.job?.ID} getting destroyed");
 
-        if (__instance.job == null || !NetworkedJob.TryGetFromJob(__instance.job, out NetworkedJob networkedJob))
-            Multiplayer.LogError($"JobOverview.DestroyJobOverview() NetworkedJob not found for Job ID: {__instance.job}");
-        else
-            networkedJob.JobOverview = null;
+        if (__instance.job == null)
+            return;
 
         JobToJobOverview.Remove(__instance.job);
-        if (NetworkedStationController.GetFromStationId(__instance.job.chainData.chainOriginYardId, out var nsc))
+
+        if (!NetworkedJob.TryGetFromJob(__instance.job, out NetworkedJob networkedJob))
+            Multiplayer.LogError($"JobOverview.DestroyJobOverview() NetworkedJob not found for Job ID: {__instance.job}");
+        else
         {
-            nsc.StationController.spawnedJobOverviews.Remove(__instance);
-            nsc.StationController.processedNewJobs.Remove(__instance.job);
+            networkedJob.JobOverview = null;
+            networkedJob.Station.StationController.spawnedJobOverviews.Remove(__instance);
+            networkedJob.Station.StationController.processedNewJobs.Remove(__instance.job);
         }
     }
 }

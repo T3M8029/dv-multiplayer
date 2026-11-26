@@ -42,6 +42,7 @@ using Multiplayer.Networking.Packets.Serverbound.Jobs;
 using Multiplayer.Networking.Packets.Serverbound.Train;
 using Multiplayer.Networking.Packets.Unconnected;
 using Multiplayer.Networking.TransportLayers;
+using Multiplayer.Patches.Jobs;
 using Multiplayer.Patches.MainMenu;
 using Multiplayer.Patches.World;
 using Multiplayer.Utils;
@@ -978,7 +979,7 @@ public class NetworkServer : NetworkManager
 
     private IEnumerator SendJobsCreatePacketAsync(NetworkedStationController networkedStation, NetworkedJob[] jobs, ITransportPeer peer, NetworkedJob[] noOverview)
     {
-        Array.ForEach(noOverview, j => j.ForceSpawnOverviewHost());
+        Array.ForEach(noOverview, j => { if (!(JobOverview_Patch.JobToJobOverview.TryGetValue(j.Job, out var jo) && jo == null)) j.ForceSpawnOverviewHost(); });
         for (int i = 0; i < noOverview.Length + 2; i++)
         {
             yield return null;
@@ -989,7 +990,7 @@ public class NetworkServer : NetworkManager
     private void FinallySendJobsCreatePacket(NetworkedStationController networkedStation, NetworkedJob[] jobs, ITransportPeer peer)
     {
         //an empty packet is also as valid piece of info to the client
-        Log($"Sending JobsCreatePacket for [{networkedStation.StationController.stationInfo.YardID}, {networkedStation.NetId}] with {jobs.Count()} jobs");
+        Log($"Sending JobsCreatePacket for [{networkedStation?.StationController.stationInfo.YardID}, {networkedStation?.NetId}] with {jobs.Count()} jobs");
         LogDebug(() => $"[{string.Join(", ", jobs.Select(j => j.Job.ID))}]");
 
         var packet = ClientboundJobsCreatePacket.FromNetworkedJobs(networkedStation, jobs);
@@ -2209,11 +2210,11 @@ public class NetworkServer : NetworkManager
 
             NetworkedJob[] send = (packet.SpecificJobsNetIds.Length > 0)
                 ? networkedStationController.NetworkedJobs.Where(nj => packet.SpecificJobsNetIds.Contains(nj.NetId)).ToArray()
-                : networkedStationController.NetworkedJobs.Where(nj => !packet.ExcludeJobNetId.Contains(nj.NetId) || !(nj.Job.State > JobState.Completed)).ToArray();
+                : networkedStationController.NetworkedJobs.Where(nj => !packet.ExcludeJobNetId.Contains(nj.NetId) && !(nj.Job.State > JobState.InProgress)).ToArray();
 
             SendJobsCreatePacket(networkedStationController, send, peer);
             for (int i = 0; i < send.Length + 3; i++) yield return null;
-            if (!(packet.SpecificJobsNetIds.Length > 0)) SendJobsUpdatePacket(packet.StationNetId, networkedStationController.NetworkedJobs.Where(nj => !send.Contains(nj)).ToArray(), peer);
+            if (!(packet.SpecificJobsNetIds.Length > 0)) SendJobsUpdatePacket(packet.StationNetId, networkedStationController.NetworkedJobs.Where(nj => !send.Contains(nj) && !(nj.Job.State > JobState.InProgress)).ToArray(), peer);
         }
         else
         {
@@ -2232,7 +2233,7 @@ public class NetworkServer : NetworkManager
                     else
                     {
                         LogError($"Peer {peer.Id} requested job with netID {jobNetID} doesn't exist for server!");
-                        SendJobsCreatePacket(netJob.Station, [], peer);
+                        SendJobsCreatePacket(null, [], peer);
                     }
                 }
             }

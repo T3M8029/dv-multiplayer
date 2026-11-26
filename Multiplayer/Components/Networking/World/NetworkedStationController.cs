@@ -470,7 +470,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
 
     private static void UpdateJobAndTaskTimes(Job newJob, float startTime, float finishTime)
     {
-        if (newJob.tasks.FirstOrDefault() != null) NetworkedTask.DoOnActualTask(newJob.tasks[0], (t => { t.taskStartTime = startTime; t.taskFinishTime = finishTime; }), true);
+        if (newJob.tasks.FirstOrDefault() != null) newJob.tasks.ForEach(jt => NetworkedTask.DoOnActualTask(jt, (t => { t.taskStartTime = startTime; if (finishTime > 0) t.taskFinishTime = finishTime; }), alsoOnParallelAndSequential: true));
         newJob.startTime = startTime;
         newJob.finishTime = finishTime;
     }
@@ -834,7 +834,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
     {
         if (itemNetId == 0)
         {
-            Multiplayer.LogWarning($"GenerateOverview[{networkedJob.Job.ID}] has a zero itemNetId, overview will be missing!");
+            Multiplayer.LogWarning($"GenerateOverview[{networkedJob.Job.ID}] has a zero itemNetId, overview will be missing!", true);
             return;
         }
 
@@ -863,7 +863,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
     {
         if (itemNetId == 0)
         {
-            Multiplayer.LogWarning($"GenerateBooklet[{networkedJob.Job.ID}] has a zero itemNetId, booklet will be missing!");
+            Multiplayer.LogWarning($"GenerateBooklet[{networkedJob.Job.ID}] has a zero itemNetId, booklet will be missing!", true);
             return;
         }
 
@@ -874,6 +874,12 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
         }
 
         var duplicate = JobBooklet.allExistingJobBooklets.FirstOrDefault(b => (b.job?.ID == networkedJob.Job.ID || b.jobIdLoadedData == networkedJob.Job.ID));
+
+        if (duplicate != null)
+        {
+            Multiplayer.LogWarning($"GenerateBooklet[{networkedJob.Job.ID}] ran even though a booklet for that job already exists, deleting that one!");
+            duplicate.DestroyJobBooklet();
+        }
 
         validator ??= JobValidator;
 
@@ -889,12 +895,6 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
         NetworkedItem netItem = jobBooklet.GetOrAddComponent<NetworkedItem>();
         netItem.Initialize(jobBooklet, itemNetId, false);
         networkedJob.JobBooklet = netItem;
-
-        if (duplicate != null)
-        {
-            Multiplayer.LogWarning($"GenerateBooklet[{networkedJob.Job.ID}] ran even though a booklet for that job already exists, deleting that one!");
-            duplicate.DestroyJobBooklet();
-        }
     }
 
     private void GenerateReport(NetworkedJob networkedJob, ushort itemNetId, JobValidator validator = null)

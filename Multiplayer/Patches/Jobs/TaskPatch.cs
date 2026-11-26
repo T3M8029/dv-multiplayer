@@ -16,11 +16,11 @@ public static class TaskPatch
         if (!NetworkLifecycle.Instance.IsHost())
             return;
 
-        if (newState == TaskState.InProgress)
-            return;
+        //if (newState == TaskState.InProgress)
+        //    return;
 
 
-        //Multiplayer.LogDebug(()=>$"Task.SetState() called for jobId: {__instance.Job.ID}, taskType: {__instance.InstanceTaskType}, newState: {newState}");
+        Multiplayer.LogDebug(()=>$"Task.SetState() called for jobId: {__instance.Job.ID}, taskType: {__instance.InstanceTaskType}, newState: {newState}");
         if(!NetworkedTask.TryGet(__instance, out var networkedTask))
         {
             Multiplayer.LogError($"Task.SetState() could not find NetworkedTask for jobId: {__instance.Job.ID}, taskType: {__instance.InstanceTaskType}");

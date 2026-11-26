@@ -110,7 +110,7 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
             Traverse.Create(task)
                 .Field("tasks")
                 .GetValue<IEnumerable<Task>>()
-                .Do(t => DoOnActualTask(t, action));
+                .Do(t => DoOnActualTask(t, action, alsoOnParallelAndSequential));
 
             if (alsoOnParallelAndSequential) action(task);
         }
@@ -263,7 +263,7 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
             if (NetJob.JobBooklet != null)
             {
                 var booklet = NetJob.JobBooklet.GetTrackedItem<JobBooklet>();
-                var rtBase = booklet?.GetComponentInParent<RenderedTexturesBase>();
+                var rtBase = booklet?.GetComponent<RenderedTexturesBase>();
                 if (rtBase != null)
                 {
                     rtBase.OnDestroy();

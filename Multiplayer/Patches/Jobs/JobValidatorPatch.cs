@@ -158,10 +158,17 @@ public static class JobValidator_Patch
                 if (jobOverview == null)
                 {
                     Multiplayer.LogWarning("Reprint preparation failed: JobOverview was deleted in the meantime - abandoned job or some other source. Skipping");
+                    existingOverviews.RemoveAt(i);
                 }
                 else if (!JobsManager.Instance.allJobs.Contains(jobOverview.job))
                 {
                     Multiplayer.LogError($"Reprint preparation failed: JobOverview: {jobOverview.name} has an null or unregistered job {jobOverview.job} (State: {jobOverview.job?.State})! Ignoring summon request");
+                    existingOverviews.RemoveAt(i);
+                }
+                else if (jobOverview.job.State != JobState.Available)
+                {
+                    Multiplayer.LogWarning($"Job overview exists for job {jobOverview.job.ID} even though it is in state {jobOverview.job.State}! Skipping");
+                    existingOverviews.RemoveAt(i);
                 }
                 else
                 {

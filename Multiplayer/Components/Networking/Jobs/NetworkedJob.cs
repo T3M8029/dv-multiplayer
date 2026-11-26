@@ -290,6 +290,7 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
         Cause = DirtyCause.JobState;
         OnJobDirty?.Invoke(this);
         if (!NetworkLifecycle.Instance.IsHost()) JobsManager.Instance.UnregisterJob(job);
+        DestroyJobOverview();
     }
 
     private void OnJobTrackChanged(Job job)
@@ -396,6 +397,9 @@ public class NetworkedJob : IdMonoBehaviour<ushort, NetworkedJob>
     public void DestroyJobOverview()
     {
         JobOverview joItem = JobOverview?.GetTrackedItem<JobOverview>();
+
+        if (joItem == null && JobOverview_Patch.JobToJobOverview.TryGetValue(this.Job, out var potJo) && potJo != null)
+            joItem = potJo;
 
         if (joItem != null)
         {

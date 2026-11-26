@@ -23,7 +23,7 @@ public class ClientboundJobsCreatePacket
 
         return new ClientboundJobsCreatePacket
         {
-            StationNetId = netStation.NetId,
+            StationNetId = netStation?.NetId ?? 0,
             Jobs = jobData.ToArray(),
             JobsManagersTime = JobsManager.Instance.Time
         };

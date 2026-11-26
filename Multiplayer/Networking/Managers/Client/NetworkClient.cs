@@ -1230,6 +1230,7 @@ public class NetworkClient : NetworkManager
         if (!NetworkedStationController.Get(packet.StationNetId, out NetworkedStationController networkedStationController))
         {
             LogError($"OnClientboundJobsCreatePacket() {packet.StationNetId} does not exist!");
+            NetworkedStationController.WaitingNSCs.Remove(0);
             return;
         }
 
