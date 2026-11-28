@@ -94,6 +94,10 @@ public static class Multiplayer
             harmony = new Harmony(ModEntry.Info.Id);
 #if DEBUG
             Harmony.DEBUG = true;
+
+            Application.SetStackTraceLogType(UnityEngine.LogType.Warning, StackTraceLogType.ScriptOnly);
+            Application.SetStackTraceLogType(UnityEngine.LogType.Error, StackTraceLogType.Full);
+            Application.SetStackTraceLogType(UnityEngine.LogType.Exception, StackTraceLogType.Full);
 #endif
             harmony.PatchAll();
             SimComponent_Tick_Patch.Patch(harmony);

@@ -193,7 +193,7 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
                     {
                         Multiplayer.Log($"Processing ClientboundTaskUpdatePacket for task of unknown job with netId {jobNetId} sent request and waits.");
                         NetworkedStationController.RequestSpecificJobs([jobNetId], null);
-                        yield return AwaitConditionOrTimeout((() => !NetworkedStationController.PendingJobs.Contains(jobNetId)), 20f, 0.5f, () => Multiplayer.LogWarning($"NetworkClient.ProcessClientboundTaskUpdatePackets job with netId {jobNetId} still pending after timeout!"));
+                        yield return AwaitConditionOrTimeout((() => !NetworkedStationController.PendingJobs.Contains(jobNetId)), 40f, 0.5f, () => Multiplayer.LogWarning($"NetworkClient.ProcessClientboundTaskUpdatePackets job with netId {jobNetId} still pending after timeout!"));
                         yield return null;
 
                         if (NetworkedStationController.WaitingNSCs.Any())
@@ -210,7 +210,7 @@ public class NetworkedTask : IdMonoBehaviour<ushort, NetworkedTask>
                         if (NetworkedStationController.DelayedJobs.Contains(jobNetId))
                         {
                             Multiplayer.LogDebug(() => $"NetworkClient.ProcessClientboundTaskUpdatePackets: Job with netId {jobNetId} is delayed in its creation, will wait with task updating");
-                            yield return NetworkedTask.AwaitConditionOrTimeout(() => !NetworkedStationController.DelayedJobs.Contains(jobNetId), 20f, 0.5f, () => Multiplayer.LogWarning($"NetworkClient.ProcessClientboundTaskUpdatePackets timed out waiting for delayed job with netId {jobNetId}"));
+                            yield return NetworkedTask.AwaitConditionOrTimeout(() => !NetworkedStationController.DelayedJobs.Contains(jobNetId), 40f, 0.5f, () => Multiplayer.LogWarning($"NetworkClient.ProcessClientboundTaskUpdatePackets timed out waiting for delayed job with netId {jobNetId}"));
                         }
                     }
 

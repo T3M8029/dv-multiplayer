@@ -313,10 +313,10 @@ public class NetworkClient : NetworkManager
 
         Log($"World loaded beginning sync");
 
-        Log($"Starting Item Manager...");
-        NetworkedItemManager.Instance.CheckInstance();
-        Log($"Caching World Items...");
-        NetworkedItemManager.Instance.CacheWorldItems();
+        //Log($"Starting Item Manager...");
+        //NetworkedItemManager.Instance.CheckInstance();
+        //Log($"Caching World Items...");
+        //NetworkedItemManager.Instance.CacheWorldItems();
         Log($"Initialising Cash Registers...");
         NetworkedCashRegisterWithModules.InitialiseCashRegisters();
         Log($"Initialising Pit Stops...");
@@ -1260,31 +1260,31 @@ public class NetworkClient : NetworkManager
     private IEnumerator ProcessClientboundJobUpdatePackets()
     {
         try
-    {
-        yield return NetworkedTask.AwaitConditionOrTimeout(() => LoadingState > PlayerLoadingState.ReadyForJobs, 300f, 0.25f, () => Multiplayer.LogError($"Player loading state is still {NetworkLifecycle.Instance.Client.LoadingState} which is not enough for processing job and task updates, yet they are here!", true));
-
-        while (ClientboundJobUpdateQueue.Count > 0)
         {
-            var packet = ClientboundJobUpdateQueue.Dequeue();
+            yield return NetworkedTask.AwaitConditionOrTimeout(() => LoadingState > PlayerLoadingState.ReadyForJobs, 300f, 0.25f, () => Multiplayer.LogError($"Player loading state is still {NetworkLifecycle.Instance.Client.LoadingState} which is not enough for processing job and task updates, yet they are here!", true));
 
-            if (!NetworkedStationController.Get(packet.StationNetId, out NetworkedStationController networkedStationController))
+            while (ClientboundJobUpdateQueue.Count > 0)
             {
-                LogError($"OnClientboundJobsUpdatePacket() {packet.StationNetId} does not exist!");
-                continue;
+                var packet = ClientboundJobUpdateQueue.Dequeue();
+
+                if (!NetworkedStationController.Get(packet.StationNetId, out NetworkedStationController networkedStationController))
+                {
+                    LogError($"OnClientboundJobsUpdatePacket() {packet.StationNetId} does not exist!");
+                    continue;
+                }
+
+                Log($"Processing {packet.JobUpdates.Length} job updates for station {networkedStationController.StationController.logicStation.ID}");
+
+                if (NetworkedStationController.WaitingNSCs.Contains(packet.StationNetId)) Log($"Station {networkedStationController.StationController.stationInfo.YardID} is waiting for new jobs, job updates will be processed later");
+                yield return NetworkedTask.AwaitConditionOrTimeout(() => !NetworkedStationController.WaitingNSCs.Contains(packet.StationNetId), 10f, 0.5f, () => LogWarning($"NetworkClient.ProcessClientboundJobUpdatePackets timed out waiting for NSC with netId {packet.StationNetId}"));
+
+                yield return networkedStationController.UpdateJobs(packet.JobUpdates);
             }
-
-            Log($"Processing {packet.JobUpdates.Length} job updates for station {networkedStationController.StationController.logicStation.ID}");
-
-            if (NetworkedStationController.WaitingNSCs.Contains(packet.StationNetId)) Log($"Station {networkedStationController.StationController.stationInfo.YardID} is waiting for new jobs, job updates will be processed later");
-            yield return NetworkedTask.AwaitConditionOrTimeout(() => !NetworkedStationController.WaitingNSCs.Contains(packet.StationNetId), 10f, 0.5f, () => LogWarning($"NetworkClient.ProcessClientboundJobUpdatePackets timed out waiting for NSC with netId {packet.StationNetId}"));
-
-            yield return networkedStationController.UpdateJobs(packet.JobUpdates);
-        }
         }
         finally
         {
-        jobUpdateProcessing = false;
-    }
+            jobUpdateProcessing = false;
+        }
     }
 
     private void OnClientboundTaskUpdatePacket(ClientboundTaskUpdatePacket packet)
@@ -1306,75 +1306,75 @@ public class NetworkClient : NetworkManager
     {
         NetworkedJob networkedJob = null;
         try
-    {
-        Log($"Job validation response received JobNetId: {packet.JobNetId}, Status: {packet.Invalid}, State: {packet.JobState}");
+        {
+            Log($"Job validation response received JobNetId: {packet.JobNetId}, Status: {packet.Invalid}, State: {packet.JobState}");
 
             if (!NetworkedJob.Get(packet.JobNetId, out networkedJob))
-        {
-            LogError($"Validation response received for job with netId {packet.JobNetId}, but it doesn't exist!");
-            return;
-        }
-        networkedJob.ValidatorResponseReceived = true;
-        if (packet.Invalid)
-        {
-            LogError($"Validation response invalid for job with netId {packet.JobNetId}! Does it really exist?");
-            networkedJob.JobValidator.StartCoroutine(NetworkedStationController.BeepMultiple(networkedJob.JobValidator, 3));
-            return;
-        }
-
-        if (packet.Cooldown)
-        {
-            Multiplayer.LogWarning($"Validation request did not go through as printer was on cooldown, try again!", true);
-            networkedJob.JobValidator.StartCoroutine(NetworkedStationController.BeepMultiple(networkedJob.JobValidator, 2));
-            return;
-        }
-
-        switch (packet.JobState)
-        {
-            case JobState.Available:
-                if (packet.ValidationType == ValidationType.JobBooklet)
-                {
-                    LogError($"Validation response with invalid state for job with netId {packet.JobNetId}: {packet.JobState}");
-                    networkedJob.JobValidator.StartCoroutine(NetworkedStationController.BeepMultiple(networkedJob.JobValidator, 2));
-                }
-                else if (packet.ValidationType == ValidationType.JobOverview)
-                {
-                    Log($"Validating of job [{networkedJob.Job.ID}, {packet.JobNetId}] has been denied by the server");
-                    networkedJob.JobValidator.bookletPrinter.PlayErrorSound();
-                }
-                break;
-            case JobState.InProgress:
-                if (packet.ValidationType == ValidationType.JobBooklet)
-                {
-                    Log($"Job is [{networkedJob.Job.ID}, {packet.JobNetId}] not completed per the server");
-                    networkedJob.ShouldPrintProgressReport = true;
-                    networkedJob.JobValidator.bookletPrinter.PlayErrorSound();
-                }
-                else if (packet.ValidationType == ValidationType.JobOverview)
-                {
-                    networkedJob.ValidatorResponseReceived = true;
-                    Log($"Validating of job [{networkedJob.Job.ID}, {packet.JobNetId}] has been accepted by the server");
-                        networkedJob.DestroyJobOverview();
-                }
-                break;
-            case JobState.Completed:
-                if (packet.ValidationType == ValidationType.JobBooklet)
-                {
-                    networkedJob.ValidatorResponseReceived = true;
-                    Log($"Job was [{networkedJob.Job.ID}, {packet.JobNetId}] completed per the server");
-                        networkedJob.DestroyJobBooklet();
-                }
-                else if (packet.ValidationType == ValidationType.JobOverview)
-                {
-                    LogError($"Validation response with invalid state for job with netId {packet.JobNetId}: {packet.JobState}");
-                    networkedJob.JobValidator.StartCoroutine(NetworkedStationController.BeepMultiple(networkedJob.JobValidator, 3));
-                }
-                break;
-            default:
-                LogWarning($"Job is [{networkedJob.Job.ID}, {packet.JobNetId}] is in unhandled state {packet.JobState}");
+            {
+                LogError($"Validation response received for job with netId {packet.JobNetId}, but it doesn't exist!");
+                return;
+            }
+            networkedJob.ValidatorResponseReceived = true;
+            if (packet.Invalid)
+            {
+                LogError($"Validation response invalid for job with netId {packet.JobNetId}! Does it really exist?");
                 networkedJob.JobValidator.StartCoroutine(NetworkedStationController.BeepMultiple(networkedJob.JobValidator, 3));
-                break;
-        }
+                return;
+            }
+
+            if (packet.Cooldown)
+            {
+                Multiplayer.LogWarning($"Validation request did not go through as printer was on cooldown, try again!", true);
+                networkedJob.JobValidator.StartCoroutine(NetworkedStationController.BeepMultiple(networkedJob.JobValidator, 2));
+                return;
+            }
+
+            switch (packet.JobState)
+            {
+                case JobState.Available:
+                    if (packet.ValidationType == ValidationType.JobBooklet)
+                    {
+                        LogError($"Validation response with invalid state for job with netId {packet.JobNetId}: {packet.JobState}");
+                        networkedJob.JobValidator.StartCoroutine(NetworkedStationController.BeepMultiple(networkedJob.JobValidator, 2));
+                    }
+                    else if (packet.ValidationType == ValidationType.JobOverview)
+                    {
+                        Log($"Validating of job [{networkedJob.Job.ID}, {packet.JobNetId}] has been denied by the server");
+                        networkedJob.JobValidator.bookletPrinter.PlayErrorSound();
+                    }
+                    break;
+                case JobState.InProgress:
+                    if (packet.ValidationType == ValidationType.JobBooklet)
+                    {
+                        Log($"Job is [{networkedJob.Job.ID}, {packet.JobNetId}] not completed per the server");
+                        networkedJob.ShouldPrintProgressReport = true;
+                        networkedJob.JobValidator.bookletPrinter.PlayErrorSound();
+                    }
+                    else if (packet.ValidationType == ValidationType.JobOverview)
+                    {
+                        networkedJob.ValidatorResponseReceived = true;
+                        Log($"Validating of job [{networkedJob.Job.ID}, {packet.JobNetId}] has been accepted by the server");
+                        networkedJob.DestroyJobOverview();
+                    }
+                    break;
+                case JobState.Completed:
+                    if (packet.ValidationType == ValidationType.JobBooklet)
+                    {
+                        networkedJob.ValidatorResponseReceived = true;
+                        Log($"Job was [{networkedJob.Job.ID}, {packet.JobNetId}] completed per the server");
+                        networkedJob.DestroyJobBooklet();
+                    }
+                    else if (packet.ValidationType == ValidationType.JobOverview)
+                    {
+                        LogError($"Validation response with invalid state for job with netId {packet.JobNetId}: {packet.JobState}");
+                        networkedJob.JobValidator.StartCoroutine(NetworkedStationController.BeepMultiple(networkedJob.JobValidator, 3));
+                    }
+                    break;
+                default:
+                    LogWarning($"Job is [{networkedJob.Job.ID}, {packet.JobNetId}] is in unhandled state {packet.JobState}");
+                    networkedJob.JobValidator.StartCoroutine(NetworkedStationController.BeepMultiple(networkedJob.JobValidator, 3));
+                    break;
+            }
         }
         finally
         {
@@ -2032,13 +2032,13 @@ public class NetworkClient : NetworkManager
     }
 
     public void SendItemsChangePacket(List<ItemUpdateData> items)
-    {
+    {/*
         Log($"Sending CommonItemChangePacket with {items.Count()} items");
         //SendPacketToServer(new CommonItemChangePacket { Items = items },
         //    DeliveryMethod.ReliableUnordered);
 
         SendNetSerializablePacketToServer(new CommonItemChangePacket { Items = items },
-                DeliveryMethod.ReliableOrdered);
+                DeliveryMethod.ReliableOrdered);*/
     }
 
     public void SendPaintThemeChange(NetworkedTrainCar netTraincar, TrainCarPaint.Target targetArea, uint themeId)

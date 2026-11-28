@@ -82,7 +82,7 @@ public class Settings : UnityModManager.ModSettings, IDrawable
     [Draw("Hide Chat Messages", Tooltip = "Hide incoming chat messages.")]
     public bool HideChatMessages = false;
     [Draw("Write Log Messages to Console", Tooltip = "Writes \"Multiplayer.LogWarning()\" and \"Multiplayer.LogError()\" messages to the game console")]
-    public bool LogToConsole = true;
+    public bool LogToConsole = false;
 
     [Space(10)]
     [Header("Advanced Settings")]

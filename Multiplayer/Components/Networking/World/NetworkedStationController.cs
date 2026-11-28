@@ -457,7 +457,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
                     return;*/
         }
 
-        Multiplayer.Log($"Added NetworkedJob {newJob.ID} to NetworkedStationController {StationController.logicStation.ID}");
+        Multiplayer.Log($"Added NetworkedJob [{newJob.ID}, {jobData.NetID}] to NetworkedStationController {StationController.logicStation.ID}");
     }
 
     private void BaseNotActiveJobAdd(Job newJob, float startTime, float finishTime)
@@ -549,14 +549,14 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
         if (DelayedJobs.Contains(job.JobNetID))
         {
             Multiplayer.LogDebug(() => $"Job with netId {job.JobNetID} is delayed in its creation, will wait with updating");
-            yield return NetworkedTask.AwaitConditionOrTimeout(() => !DelayedJobs.Contains(job.JobNetID), 10f, 0.5f, () => Multiplayer.LogWarning($"NetworkedStationController.UpdateJob timed out waiting for delayed job with netId {job.JobNetID}"));
+            yield return NetworkedTask.AwaitConditionOrTimeout(() => !DelayedJobs.Contains(job.JobNetID), 20f, 0.5f, () => Multiplayer.LogWarning($"NetworkedStationController.UpdateJob timed out waiting for delayed job with netId {job.JobNetID}"));
         }
 
         if (!NetworkedJob.Get(job.JobNetID, out NetworkedJob netJob))
         {
             Multiplayer.LogWarning($"Unknown or invalid jobNetId {job.JobNetID}, asking server to re-send job and waiting for it with update!", true);
             RequestSpecificJobs([job.JobNetID], this);
-            yield return NetworkedTask.AwaitConditionOrTimeout((() => !PendingJobs.Contains(job.JobNetID)), 10f, 0.5f, () => Multiplayer.LogWarning($"NetworkedStationController.UpdateJob timed out waiting for pending job with netId {job.JobNetID}"));
+            yield return NetworkedTask.AwaitConditionOrTimeout((() => !PendingJobs.Contains(job.JobNetID)), 40f, 0.5f, () => Multiplayer.LogWarning($"NetworkedStationController.UpdateJob timed out waiting for pending job with netId {job.JobNetID}"));
         }
 
         yield return null;
@@ -564,7 +564,7 @@ public class NetworkedStationController : IdMonoBehaviour<uint, NetworkedStation
         if (DelayedJobs.Contains(job.JobNetID))
         {
             Multiplayer.LogDebug(() => $"Job with netId {job.JobNetID} is delayed in its creation after re-request, will wait with updating");
-            yield return NetworkedTask.AwaitConditionOrTimeout(() => !DelayedJobs.Contains(job.JobNetID), 10f, 0.5f, () => Multiplayer.LogWarning($"NetworkedStationController.UpdateJob timed out waiting for delayed and re-requested job with netId {job.JobNetID}"));
+            yield return NetworkedTask.AwaitConditionOrTimeout(() => !DelayedJobs.Contains(job.JobNetID), 20f, 0.5f, () => Multiplayer.LogWarning($"NetworkedStationController.UpdateJob timed out waiting for delayed and re-requested job with netId {job.JobNetID}"));
         }
 
         if (!NetworkedJob.Get(job.JobNetID, out netJob))

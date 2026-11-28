@@ -1075,14 +1075,14 @@ public class NetworkServer : NetworkManager
     }
 
     public void SendItemsChangePacket(List<ItemUpdateData> items, ServerPlayer player)
-    {
+    {/*
         Log($"Sending SendItemsChangePacket with {items.Count()} items to {player.Username}");
 
         if (player.Peer != null && player.Peer != SelfPeer)
         {
             SendNetSerializablePacket(player.Peer, new CommonItemChangePacket { Items = items },
                 DeliveryMethod.ReliableOrdered);
-        }
+        }*/
     }
 
     public void SendPitStopBulkDataPacket(ushort netId, int carCount, int carIndex, int faucetNotch, LocoResourceModuleData[] stationData, PitStopPlugData[] plugData, ServerPlayer player)
